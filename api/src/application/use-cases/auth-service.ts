@@ -1,0 +1,114 @@
+import { v4 as uuid } from "uuid";
+import { loginSchema, registrationSchema, isMunicipalStaff } from "@vigia/contracts";
+import type { Store } from "../ports/store.js";
+import type { Passwords, Tokens, Realtime } from "../ports/security.js";
+import { AccessPolicy } from "./access-policy.js";
+import { invariant } from "../../domain/errors.js";
+import type { Localities } from "../ports/localities.js";
+import { InvitationService } from "./invitation-service.js";
+import { resolveMunicipality, validateLocation } from "./municipality-resolver.js";
+
+export class AuthService {
+  constructor(
+    private store: Store,
+    private passwords: Passwords,
+    private tokens: Tokens,
+    private realtime: Realtime,
+    private localities: Localities,
+  ) {}
+  async register(input: unknown) {
+    const data = registrationSchema.parse(input);
+    const invitations = new InvitationService(this.store);
+    const invitation = await invitations.valid(data.token);
+    invariant(invitation.email === data.email, 400, "Use o e-mail para o qual o convite foi criado.");
+    const location = await validateLocation(this.localities, data.state, data.ibgeCode);
+    const passwordHash = await this.passwords.hash(data.password);
+    await this.store.transaction(async (tx) => {
+      // Serialize registrations from this issuer and consume the token under a row lock.
+      await tx.get("users", invitation.createdBy, true);
+      const current = await invitations.valid(data.token, tx, true);
+      invariant(!(await tx.find("users", { email: data.email })).length, 409, "Este e-mail já possui cadastro.");
+      const municipality = await resolveMunicipality(tx, location);
+      if (isMunicipalStaff(current.role)) {
+        const admin = current.adminId ? await tx.get("users", current.adminId) : undefined;
+        invariant(admin?.active && admin.role === "admin" && admin.municipalityId === municipality.id,
+          400, "Selecione o município do administrador responsável pelo convite.");
+      }
+      if (current.role === "receptionist") {
+        const unit = current.unitId ? await tx.get("units", current.unitId) : undefined;
+        invariant(unit?.active && unit.municipalityId === municipality.id, 400, "O convite precisa de uma unidade ativa neste município. Solicite um novo convite.");
+      }
+      await tx.insert("users", {
+        // The unit is fixed by the invitation, never selected by the invitee.
+        unitId: current.role === "receptionist" ? current.unitId : null,
+        id: uuid(), name: data.name, email: data.email, passwordHash,
+        role: current.role, active: true, municipalityId: municipality.id, adminId: current.adminId,
+      });
+      await tx.update("invitations", current.id, { usedAt: new Date().toISOString() });
+    });
+    return { message: "Cadastro concluído. O convite foi encerrado. O acesso depende da liberação e do período contratado do município; atendentes precisam dos vínculos de serviço." };
+  }
+  async login(input: unknown) {
+    const data = loginSchema.parse(input);
+    const user = (await this.store.find("users", { email: data.email }))[0];
+    invariant(
+      user?.active &&
+        (await this.passwords.verify(user.passwordHash, data.password)),
+      401,
+      "E-mail ou senha inválidos.",
+    );
+    const actor = await new AccessPolicy(this.store).principal(user.id);
+    const seconds = data.remember ? 7 * 86400 : 12 * 3600;
+    const session = {
+      id: uuid(),
+      userId: user.id,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + seconds * 1000).toISOString(),
+    };
+    await this.store.transaction(async (tx) => {
+      await tx.get("users", user.id, true);
+      // Revalidate after obtaining the lock in case a concurrent administrator revoked access.
+      const current = await tx.get("users", user.id);
+      invariant(
+        current?.active && current.passwordHash === user.passwordHash,
+        401,
+        "Acesso atualizado. Entre novamente.",
+      );
+      for (const prior of await tx.find("sessions", { userId: user.id })) {
+        if (new Date(prior.expiresAt).getTime() < Date.now())
+          await tx.remove("sessions", { id: prior.id });
+      }
+      await tx.insert("sessions", session);
+    });
+    return {
+      user: actor,
+      token: this.tokens.sign(session.id, user.id, seconds),
+      maxAge: data.remember ? seconds : undefined,
+    };
+  }
+  async authenticate(token?: string) {
+    invariant(token, 401, "Entre para continuar.");
+    let claims: { sessionId: string; userId: string };
+    try {
+      claims = this.tokens.verify(token);
+    } catch {
+      invariant(false, 401, "Sua sessão expirou. Entre novamente.");
+    }
+    const session = await this.store.get("sessions", claims.sessionId);
+    invariant(
+      session &&
+        session.userId === claims.userId &&
+        new Date(session.expiresAt).getTime() > Date.now(),
+      401,
+      "Sua sessão expirou. Entre novamente.",
+    );
+    return {
+      user: await new AccessPolicy(this.store).principal(session.userId),
+      sessionId: session.id,
+    };
+  }
+  async logout(sessionId: string, userId: string) {
+    await this.store.remove("sessions", { id: sessionId, userId });
+    this.realtime.endSession?.(sessionId);
+  }
+}

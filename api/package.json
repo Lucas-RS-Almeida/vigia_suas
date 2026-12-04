@@ -1,0 +1,46 @@
+{
+  "name": "@vigia/api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --import tsx --watch src/main.ts",
+    "build": "tsup",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test --test-concurrency=1 test/*.test.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node --import tsx src/infrastructure/database/migrate.ts",
+    "db:bootstrap": "node --import tsx src/infrastructure/database/bootstrap.ts",
+    "db:demo": "node --import tsx src/infrastructure/database/demo.ts"
+  },
+  "dependencies": {
+    "@fastify/middie": "^9.0.3",
+    "@fastify/rate-limit": "^10.3.0",
+    "@vigia/contracts": "*",
+    "argon2": "^0.44.0",
+    "cookie": "^1.1.1",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.3",
+    "drizzle-orm": "^0.44.7",
+    "fastify": "^5.6.2",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.16.3",
+    "socket.io": "^4.8.1",
+    "uuid": "^13.0.0",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.14",
+    "@types/cookie-parser": "^1.4.9",
+    "@types/cors": "^2.8.19",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^24.10.0",
+    "@types/pg": "^8.15.6",
+    "drizzle-kit": "^0.31.7",
+    "socket.io-client": "^4.8.1",
+    "tsup": "^8.5.0",
+    "tsx": "^4.20.6"
+  }
+}
