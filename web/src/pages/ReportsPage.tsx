@@ -16,15 +16,17 @@ import { Header, Stat, Loading, Empty, ErrorState } from "../components/ui";
 
 const Chart = lazy(() => import("react-apexcharts"));
 export function ReportsPage() {
-  const { gateway, notice } = useApp();
+  const { gateway, notice, user } = useApp();
   const catalog = useCatalog();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [municipality, setMunicipality] = useState("");
+  const [compareMunicipality, setCompareMunicipality] = useState("");
   const [unit, setUnit] = useState("");
   const [service, setService] = useState("");
   const [exporting, setExporting] = useState(false);
   const filters = Object.fromEntries(
-    Object.entries({ from, to, unitId: unit, serviceId: service }).filter(
+    Object.entries({ from, to, municipalityId: municipality, unitId: unit, serviceId: service }).filter(
       ([, v]) => v,
     ),
   );
@@ -32,6 +34,12 @@ export function ReportsPage() {
     queryKey: ["report", filters],
     queryFn: () => gateway.report(filters),
     enabled: !from || !to || from <= to,
+  });
+  const comparisonFilters = { from, to, municipalityId: compareMunicipality };
+  const comparisonQuery = useQuery({
+    queryKey: ["report-comparison", comparisonFilters],
+    queryFn: () => gateway.report(Object.fromEntries(Object.entries(comparisonFilters).filter(([, value]) => value))),
+    enabled: user?.role === "master" && !!municipality && !!compareMunicipality && (!from || !to || from <= to),
   });
   const report = query.data;
   const chartOptions: ApexOptions = {
@@ -99,6 +107,18 @@ export function ReportsPage() {
         }
       />
       <div className="report-filters">
+        {user?.role === "master" && <label>Município
+          <select aria-label="Filtrar município" value={municipality} onChange={(e) => { setMunicipality(e.target.value); setCompareMunicipality(""); setUnit(""); setService(""); }}>
+            <option value="">Todos os municípios</option>
+            {catalog.data?.municipalities.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.state}</option>)}
+          </select>
+        </label>}
+        {user?.role === "master" && <label>Comparar com
+          <select value={compareMunicipality} disabled={!municipality} onChange={(e) => { setCompareMunicipality(e.target.value); setUnit(""); setService(""); }}>
+            <option value="">Selecione outro município</option>
+            {catalog.data?.municipalities.filter((item) => item.id !== municipality).map((item) => <option key={item.id} value={item.id}>{item.name} · {item.state}</option>)}
+          </select>
+        </label>}
         <label>
           De
           <input
@@ -125,7 +145,7 @@ export function ReportsPage() {
             }}
           >
             <option value="">Todas as unidades</option>
-            {catalog.data?.units.map((u) => (
+            {catalog.data?.units.filter((u) => !municipality || u.municipalityId === municipality).map((u) => (
               <option value={u.id} key={u.id}>
                 {u.name}
               </option>
@@ -137,7 +157,7 @@ export function ReportsPage() {
           <select value={service} onChange={(e) => setService(e.target.value)}>
             <option value="">Todos os serviços</option>
             {catalog.data?.services
-              .filter((s) => !unit || s.unitId === unit)
+              .filter((s) => (!unit || s.unitId === unit) && (!municipality || s.municipalityId === municipality))
               .map((s) => (
                 <option value={s.id} key={s.id}>
                   {s.name}
@@ -157,6 +177,19 @@ export function ReportsPage() {
       ) : (
         report && (
           <>
+            {user?.role === "master" && compareMunicipality && <section className="card chart-card municipality-comparison">
+              <h2>Comparação entre municípios</h2>
+              <p>Indicadores para o mesmo período, considerando todas as unidades de cada município.</p>
+              {comparisonQuery.isLoading ? <Loading /> : comparisonQuery.error ? <ErrorState error={comparisonQuery.error} retry={() => void comparisonQuery.refetch()} /> : comparisonQuery.data && <div className="table-wrap"><table>
+                <thead><tr><th>Indicador</th><th>{catalog.data?.municipalities.find((item) => item.id === municipality)?.name}</th><th>{catalog.data?.municipalities.find((item) => item.id === compareMunicipality)?.name}</th></tr></thead>
+                <tbody>
+                  <tr><td>Atendimentos registrados</td><td>{report.total}</td><td>{comparisonQuery.data.total}</td></tr>
+                  <tr><td>Com resultado</td><td>{report.withResult}</td><td>{comparisonQuery.data.withResult}</td></tr>
+                  <tr><td>Encaminhamentos enviados</td><td>{report.referrals}</td><td>{comparisonQuery.data.referrals}</td></tr>
+                  <tr><td>Unidades com registros</td><td>{report.units.length}</td><td>{comparisonQuery.data.units.length}</td></tr>
+                </tbody>
+              </table></div>}
+            </section>}
             <div className="stats-grid">
               <Stat
                 label="Atendimentos registrados"

@@ -1,15 +1,19 @@
+import { CitizenSearch } from "../components/CitizenSearch";
+import { RefreshButton } from "../components/RefreshButton";
+import { matchesCitizen } from "../application/citizen-search";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import {
   FiPlus,
   FiClock,
   FiUsers,
   FiActivity,
-  FiSearch,
   FiArrowUpRight,
+  FiTrash2,
 } from "react-icons/fi";
 import { useAppointments, useCatalog } from "../application/queries";
 import { useApp } from "../contexts/AppContext";
+import { useAction } from "../application/queries";
 import { canCreateAppointment, compareQueue } from "@vigia/contracts";
 import { WaitingLink } from "../components/WaitingLink";
 import {
@@ -23,14 +27,17 @@ import {
   date,
 } from "../components/ui";
 
-export function QueuePage() {
-  const { user } = useApp();
+export function QueuePage({ adminRecords = false }: { adminRecords?: boolean }) {
+  const { user, gateway, notice } = useApp();
   const query = useAppointments();
   const catalog = useCatalog();
+  const remove = useAction((id: string) => gateway.deleteAppointment(id), () => notice("Atendimento excluído."));
   const [unit, setUnit] = useState(user?.role === "receptionist" ? user.unitId ?? "" : "");
+  const [municipality, setMunicipality] = useState("");
   const [service, setService] = useState("");
-  const [status, setStatus] = useState("active");
+  const [status, setStatus] = useState(adminRecords ? "all" : "active");
   const [search, setSearch] = useState("");
+  if (user?.role === "admin" && !adminRecords) return <Navigate to="/appointments/records" replace />;
   if (query.isLoading || catalog.isLoading) return <Loading />;
   if (query.error || catalog.error)
     return (
@@ -44,9 +51,10 @@ export function QueuePage() {
     );
   const rows = (query.data ?? []).filter(
     (r) =>
+      (!municipality || r.municipalityId === municipality) &&
       (!unit || r.unitId === unit) &&
       (!service || r.serviceId === service) &&
-      (!search ||
+      (matchesCitizen(r, search) ||
         (r.citizenName + " " + r.protocol + " " + ticket(r.ticket))
           .toLowerCase()
           .includes(search.toLowerCase())),
@@ -80,14 +88,14 @@ export function QueuePage() {
   return (
     <>
       <Header
-        title="Fila de atendimento"
-        description="Acompanhe a ordem de chamada e os atendimentos por serviço."
-        action={<div className="queue-header-actions">{canCreateAppointment(user?.role) &&
+        title={adminRecords ? "Atendimentos registrados" : "Fila de atendimento"}
+        description={user?.role === "master" ? "Consulte a fila por município. O master tem acesso somente para acompanhamento." : adminRecords ? "Consulte todos os atendimentos e seus históricos. A administração não opera a fila." : "Acompanhe a ordem de chamada e os atendimentos por serviço."}
+        action={<div className="queue-header-actions"><RefreshButton queries={[query, catalog]} />{canCreateAppointment(user?.role) &&
           <Link className="button primary" to="/appointments/new">
             <FiPlus />
             Novo atendimento
           </Link>
-        }{canCreateAppointment(user?.role) && unit && <WaitingLink key={unit} unitId={unit} />}</div>}
+        }{user?.role === "receptionist" && unit && <WaitingLink key={unit} unitId={unit} />}</div>}
       />
       <div className="stats-grid three">
         <Stat
@@ -111,6 +119,10 @@ export function QueuePage() {
       </div>
       <div className="card">
         <div className="table-toolbar wrap">
+          {user?.role === "master" && <select aria-label="Filtrar município" value={municipality} onChange={(e) => { setMunicipality(e.target.value); setUnit(""); setService(""); }}>
+            <option value="">Todos os municípios</option>
+            {catalog.data?.municipalities.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.state}</option>)}
+          </select>}
           <select
             aria-label="Filtrar unidade"
             value={unit}
@@ -120,7 +132,7 @@ export function QueuePage() {
             }}
           >
             <option value="">Todas as unidades</option>
-            {catalog.data?.units.map((u) => (
+            {catalog.data?.units.filter((u) => !municipality || u.municipalityId === municipality).map((u) => (
               <option key={u.id} value={u.id}>
                 {u.name}
               </option>
@@ -133,7 +145,7 @@ export function QueuePage() {
           >
             <option value="">Todos os serviços</option>
             {catalog.data?.services
-              .filter((s) => !unit || s.unitId === unit)
+              .filter((s) => (!unit || s.unitId === unit) && (!municipality || s.municipalityId === municipality))
               .map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -154,15 +166,7 @@ export function QueuePage() {
             <option value="completed">Concluídos</option>
             <option value="referred">Encaminhados</option>
           </select>
-          <label className="search-input">
-            <FiSearch />
-            <input
-              value={search}
-              aria-label="Buscar atendimento"
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Nome, protocolo ou senha"
-            />
-          </label>
+          <CitizenSearch value={search} onChange={setSearch} />
         </div>
         {!display.length ? (
           <Empty
@@ -176,7 +180,7 @@ export function QueuePage() {
                 <tr>
                   <th>Senha</th>
                   <th>Cidadão</th>
-                  <th>Serviço e unidade</th>
+                  <th>{adminRecords ? "Especialidade e unidade" : "Serviço e unidade"}</th>
                   <th>Entrada</th>
                   <th>Situação</th>
                   <th />
@@ -185,10 +189,10 @@ export function QueuePage() {
               <tbody>
                 {display.map((row) => (
                   <tr key={row.id}>
-                    <td>
+                    <td className={adminRecords ? "appointment-row-actions" : undefined}>
                       <span className="ticket">{ticket(row.ticket)}</span>
                       {row.priority === "priority" && (
-                        <small className="priority-text">Prioritário</small>
+                        <small className="priority-text">{row.priorityGroup ?? "Prioritário"}</small>
                       )}
                     </td>
                     <td>
@@ -198,11 +202,9 @@ export function QueuePage() {
                       </Link>
                     </td>
                     <td>
-                      {
-                        catalog.data?.services.find(
-                          (s) => s.id === row.serviceId,
-                        )?.name
-                      }
+                      {row.specialtyId ? catalog.data?.specialties.find((s) => s.id === row.specialtyId)?.name : catalog.data?.services.find(
+                        (s) => s.id === row.serviceId,
+                      )?.name}
                       <small>
                         {
                           catalog.data?.units.find((u) => u.id === row.unitId)
@@ -222,6 +224,9 @@ export function QueuePage() {
                       >
                         <FiArrowUpRight />
                       </Link>
+                      {adminRecords && <button type="button" className="icon-button remove-row-button" title="Excluir atendimento" aria-label={`Excluir atendimento ${row.protocol}`} disabled={remove.isPending} onClick={() => {
+                        if (window.confirm(`Excluir o atendimento ${row.protocol} de ${row.citizenName}? O histórico e os dados de continuidade vinculados também serão removidos.`)) remove.mutate(row.id);
+                      }}><FiTrash2 /></button>}
                     </td>
                   </tr>
                 ))}

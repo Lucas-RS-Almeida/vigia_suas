@@ -1,3 +1,6 @@
+import { CitizenSearch } from "../components/CitizenSearch";
+import { matchesCitizen } from "../application/citizen-search";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   FiActivity,
@@ -6,7 +9,6 @@ import {
   FiSend,
   FiPlus,
   FiArrowUpRight,
-  FiMapPin,
 } from "react-icons/fi";
 import { useApp } from "../contexts/AppContext";
 import { canCreateAppointment } from "@vigia/contracts";
@@ -24,6 +26,8 @@ import {
 
 export function DashboardPage() {
   const { user } = useApp();
+  const [search, setSearch] = useState("");
+  const [municipalityId, setMunicipalityId] = useState("");
   const query = useAppointments();
   const catalog = useCatalog();
   if (query.isLoading || catalog.isLoading) return <Loading />;
@@ -37,8 +41,8 @@ export function DashboardPage() {
         }}
       />
     );
-  const rows = query.data ?? [];
-  const recent = [...rows].reverse().slice(0, 6);
+  const rows = (query.data ?? []).filter((row) => !municipalityId || row.municipalityId === municipalityId);
+  const recent = rows.filter((row) => matchesCitizen(row, search)).reverse().slice(0, 6);
   const today = new Date().toLocaleDateString("en-CA", {
     timeZone: "America/Recife",
   });
@@ -54,7 +58,7 @@ export function DashboardPage() {
         title={"Olá, " + user?.name.split(" ")[0]}
         description={
           user?.role === "master"
-            ? "Acompanhe a plataforma e administre o acesso dos municípios."
+            ? "Acompanhe a plataforma e os indicadores do município selecionado."
             : "Acompanhe os atendimentos e as demandas da sua rede."
         }
         action={canCreateAppointment(user?.role) &&
@@ -71,6 +75,14 @@ export function DashboardPage() {
         </div>
         <FiActivity />
       </div>
+      {user?.role === "master" && <div className="report-filters">
+        <label>Município
+          <select value={municipalityId} onChange={(event) => setMunicipalityId(event.target.value)}>
+            <option value="">Todos os municípios</option>
+            {catalog.data?.municipalities.map((municipality) => <option key={municipality.id} value={municipality.id}>{municipality.name} · {municipality.state}</option>)}
+          </select>
+        </label>
+      </div>}
       <div className="stats-grid">
         <Stat
           label="Registrados hoje"
@@ -91,19 +103,10 @@ export function DashboardPage() {
           icon={<FiCheckCircle />}
         />
         <Stat
-          label={user?.role === "master" ? "Municípios ativos" : "Encaminhados"}
-          value={
-            user?.role === "master"
-              ? (catalog.data?.municipalities.filter((m) => m.active).length ??
-                0)
-              : rows.filter((r) => r.status === "referred").length
-          }
-          detail={
-            user?.role === "master"
-              ? "Cadastros habilitados"
-              : "Com continuidade na rede"
-          }
-          icon={user?.role === "master" ? <FiMapPin /> : <FiSend />}
+          label="Encaminhados"
+          value={rows.filter((r) => r.status === "referred").length}
+          detail="Com continuidade na rede"
+          icon={<FiSend />}
         />
       </div>
       <section className="card">
@@ -112,10 +115,11 @@ export function DashboardPage() {
             <h2>Atendimentos recentes</h2>
             <p>Últimos registros disponíveis para o seu perfil.</p>
           </div>
-          <Link to="/queue" className="text-link">
-            Ver fila <FiArrowUpRight />
+          <Link to={user?.role === "admin" ? "/appointments/records" : "/queue"} className="text-link">
+            {user?.role === "admin" ? "Ver atendimentos" : "Ver fila"} <FiArrowUpRight />
           </Link>
         </div>
+        <div className="table-toolbar wrap directory-toolbar"><CitizenSearch value={search} onChange={setSearch} /></div>
         {!recent.length ? (
           <Empty
             action={
@@ -124,12 +128,12 @@ export function DashboardPage() {
                 to={
                   user?.role === "master"
                     ? "/municipalities"
-                    : canCreateAppointment(user?.role) ? "/appointments/new" : "/queue"
+                    : user?.role === "admin" ? "/appointments/records" : canCreateAppointment(user?.role) ? "/appointments/new" : "/queue"
                 }
               >
                 {user?.role === "master"
                   ? "Cadastrar município"
-                  : canCreateAppointment(user?.role) ? "Registrar atendimento" : "Consultar fila"}
+                  : user?.role === "admin" ? "Ver atendimentos registrados" : canCreateAppointment(user?.role) ? "Registrar atendimento" : "Consultar fila"}
               </Link>
             }
           />
@@ -158,8 +162,9 @@ export function DashboardPage() {
                     </td>
                     <td>
                       {
-                        catalog.data?.services.find((s) => s.id === r.serviceId)
-                          ?.name
+                        r.specialtyId
+                          ? catalog.data?.specialties.find((s) => s.id === r.specialtyId)?.name
+                          : catalog.data?.services.find((s) => s.id === r.serviceId)?.name
                       }
                     </td>
                     <td>{date(r.createdAt)}</td>

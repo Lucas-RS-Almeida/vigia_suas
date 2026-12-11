@@ -1,3 +1,6 @@
+import { CitizenSearch } from "../components/CitizenSearch";
+import { RefreshButton } from "../components/RefreshButton";
+import { matchesCitizen } from "../application/citizen-search";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -16,7 +19,7 @@ import {
 } from "../components/ui";
 
 export function ReferralsPage() {
-  const { gateway, notice } = useApp();
+  const { gateway, notice, user } = useApp();
   const catalog = useCatalog();
   const navigate = useNavigate();
   const query = useQuery({
@@ -24,7 +27,9 @@ export function ReferralsPage() {
     queryFn: () => gateway.referrals(),
     refetchInterval: 30000,
   });
+  const [search, setSearch] = useState("");
   const [tab, setTab] = useState("pending");
+  const [municipalityId, setMunicipalityId] = useState("");
   const [selected, setSelected] = useState<ReferralView | null>(null);
   const history = useQuery({
     queryKey: ["referral-history", selected?.id],
@@ -51,9 +56,10 @@ export function ReferralsPage() {
       />
     );
   const rows = (query.data ?? []).filter(
-    (r) => tab === "all" || r.status === tab,
+    (r) => (!municipalityId || r.origin.municipalityId === municipalityId) && (tab === "all" || r.status === tab) && matchesCitizen(r.origin, search),
   );
-  const serviceName = (id: string) => {
+  const serviceName = (id: string | null) => {
+    if (!id) return "Serviço a definir";
     const known = query.data?.find((r) => r.origin.serviceId === id || r.destinationServiceId === id);
     const label = known?.origin.serviceId === id ? known.originLabel : known?.destinationLabel;
     if (label) return label;
@@ -67,10 +73,20 @@ export function ReferralsPage() {
   return (
     <>
       <Header
+        action={<RefreshButton queries={[query, catalog, ...(selected ? [history] : [])]} />}
         title="Encaminhamentos"
         description="Acompanhe o envio e o recebimento de demandas entre unidades."
       />
+      {user?.role === "master" && <div className="report-filters">
+        <label>Município
+          <select aria-label="Filtrar município" value={municipalityId} onChange={(event) => setMunicipalityId(event.target.value)}>
+            <option value="">Todos os municípios</option>
+            {catalog.data?.municipalities.map((municipality) => <option key={municipality.id} value={municipality.id}>{municipality.name} · {municipality.state}</option>)}
+          </select>
+        </label>
+      </div>}
       <div className="card">
+        <div className="table-toolbar wrap directory-toolbar"><CitizenSearch value={search} onChange={setSearch} /><span className="muted">{rows.length} registros</span></div>
         <div className="tabs">
           {[
             { id: "pending", label: "Aguardando aceite" },
@@ -109,7 +125,7 @@ export function ReferralsPage() {
                   </small>
                   <p>
                     {serviceName(r.origin.serviceId)} <FiArrowRight />{" "}
-                    {serviceName(r.destinationServiceId)}
+                    {r.destinationLabel}
                   </p>
                 </div>
                 <Tag tone={r.status === "pending" ? "partial" : "resolved"}>
@@ -144,7 +160,7 @@ export function ReferralsPage() {
               </div>
               <div>
                 <dt>Destino</dt>
-                <dd>{serviceName(selected.destinationServiceId)}</dd>
+                <dd>{selected.destinationLabel}</dd>
               </div>
               <div>
                 <dt>Situação</dt>
@@ -198,7 +214,7 @@ export function ReferralsPage() {
                 </Link>
               ) : (
                 <p className="muted">
-                  A equipe vinculada ao serviço de destino pode aceitar a
+                  A equipe vinculada à especialidade de destino pode aceitar a
                   solicitação.
                 </p>
               )}

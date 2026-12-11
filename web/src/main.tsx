@@ -26,6 +26,7 @@ import { AppointmentPage } from "./pages/AppointmentPage";
 import { ReferralsPage } from "./pages/ReferralsPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
 import { ReportsPage } from "./pages/ReportsPage";
+import { AccountPage } from "./pages/AccountPage";
 import type { ReactNode } from "react";
 import { canCreateAppointment, canManageUsers } from "@vigia/contracts";
 import "./styles.css";
@@ -50,12 +51,16 @@ function Protected({
   master = false,
   reception = false,
   attendant = false,
+  administrator = false,
+  noMaster = false,
 }: {
   children: ReactNode;
   manager?: boolean;
   master?: boolean;
   reception?: boolean;
   attendant?: boolean;
+  administrator?: boolean;
+  noMaster?: boolean;
 }) {
   const { user, loading } = useApp();
   const location = useLocation();
@@ -66,7 +71,9 @@ function Protected({
     (manager && !canManageUsers(user.role)) ||
     (reception && !canCreateAppointment(user.role)) ||
     (master && user.role !== "master") ||
-    (attendant && user.role !== "attendant")
+    (attendant && user.role !== "attendant") ||
+    (administrator && user.role !== "admin") ||
+    (noMaster && user.role === "master")
   )
     return <Navigate to="/" replace />;
   return children;
@@ -80,7 +87,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/login" element={<LoginPage />} />
             <Route path="/cadastro" element={<RegistrationPage />} />
             <Route path="/espera/:key" element={<WaitingPage />} />
-            <Route path="/appointments/:id/ficha" element={<Protected><TicketPrintPage /></Protected>} />
+            <Route path="/appointments/:id/ficha" element={<Protected noMaster><TicketPrintPage /></Protected>} />
             <Route
               element={
                 <Protected>
@@ -89,6 +96,7 @@ createRoot(document.getElementById("root")!).render(
               }
             >
               <Route index element={<DashboardPage />} />
+              <Route path="/minha-conta" element={<AccountPage />} />
               <Route path="/convites" element={<Protected master><InvitationsPage /></Protected>} />
               <Route
                 path="/appointments/new"
@@ -96,9 +104,10 @@ createRoot(document.getElementById("root")!).render(
               />
               <Route path="/appointments/:id" element={<AppointmentPage />} />
               <Route path="/queue" element={<QueuePage />} />
+              <Route path="/appointments/records" element={<Protected administrator><QueuePage adminRecords /></Protected>} />
               <Route path="/call-panel" element={<Protected attendant><CallPanelPage /></Protected>} />
               <Route path="/referrals" element={<ReferralsPage />} />
-              <Route path="/notifications" element={<NotificationsPage />} />
+              <Route path="/notifications" element={<Protected noMaster><NotificationsPage /></Protected>} />
               <Route path="/reports" element={<ReportsPage />} />
               <Route
                 path="/municipalities"
@@ -122,7 +131,7 @@ createRoot(document.getElementById("root")!).render(
               <Route
                 path="/units"
                 element={
-                  <Protected manager>
+                  <Protected administrator>
                     <DirectoryPage key="units" resource="units" />
                   </Protected>
                 }
@@ -130,7 +139,7 @@ createRoot(document.getElementById("root")!).render(
               <Route
                 path="/services"
                 element={
-                  <Protected manager>
+                  <Protected administrator>
                     <DirectoryPage key="services" resource="services" />
                   </Protected>
                 }

@@ -10,6 +10,8 @@ import type {
   RegistrationInput,
   WaitingBoard,
   QueueCallHistoryItem,
+  SpecialistOption,
+  Specialty,
   Invitation, InvitationDetails, InvitationInput, IbgeState, IbgeMunicipality,
 } from "@vigia/contracts";
 export class ApiGateway implements Gateway {
@@ -35,12 +37,14 @@ export class ApiGateway implements Gateway {
     return (await this.http.post<{ message: string }>("/auth/register", body)).data;
   }
   async waitingBoard(key: string) { return (await this.http.get<WaitingBoard>(`/waiting/${encodeURIComponent(key)}`)).data; }
+  async specialists(unitId: string) { return (await this.http.get<SpecialistOption[]>(`/units/${unitId}/specialists`)).data; }
   async queueCallHistory() { return (await this.http.get<QueueCallHistoryItem[]>("/queue/calls")).data; }
   async waitingLink(unitId: string, rotate = false) {
     return (await this.http.post<{ path: string }>(`/units/${unitId}/waiting-link${rotate ? "/rotate" : ""}`)).data;
   }
   async call(id: string, destination: string) { return (await this.http.post<Appointment>(`/appointments/${id}/call`, { destination })).data; }
   async callNext(id: string, destination: string) { return (await this.http.post<Appointment | null>(`/services/${id}/call-next`, { destination })).data; }
+  async callNextForSpecialist(destination: string) { return (await this.http.post<Appointment | null>("/queue/call-next", { destination })).data; }
   async noShow(id: string, destination: string) {
     return (await this.http.post<{ missed: Appointment; next: Appointment | null }>(`/appointments/${id}/no-show`, { destination, callNext: true })).data;
   }
@@ -52,12 +56,23 @@ export class ApiGateway implements Gateway {
     return (await this.http.get<InvitationDetails>("/auth/invitations/" + encodeURIComponent(token))).data;
   }
   async invitations() { return (await this.http.get<Invitation[]>("/invitations")).data; }
+  async invitationLink(id: string) { return (await this.http.get<{ token: string }>(`/invitations/${id}/link`)).data; }
+  async renewInvitationLink(id: string) { return (await this.http.post<{ token: string }>(`/invitations/${id}/renew-link`)).data; }
   async createInvitation(body: InvitationInput) {
     return (await this.http.post<{ invitation: Invitation; token: string }>("/invitations", body)).data;
   }
   async revokeInvitation(id: string) { return (await this.http.post(`/invitations/${id}/revoke`)).data; }
   async me() {
     return (await this.http.get<{ user: PublicUser }>("/auth/me")).data.user;
+  }
+  async updateProfile(data: import("@vigia/contracts").ProfileInput) {
+    return (await this.http.patch<{ user: PublicUser }>("/auth/profile", data)).data.user;
+  }
+  async changePassword(data: import("@vigia/contracts").ChangePasswordInput) {
+    await this.http.patch("/auth/password", data);
+  }
+  async deleteAccount(data: import("@vigia/contracts").DeleteAccountInput) {
+    await this.http.post("/auth/delete-account", data);
   }
   async login(body: { email: string; password: string; remember: boolean }) {
     return (await this.http.post<{ user: PublicUser }>("/auth/login", body))
@@ -72,6 +87,9 @@ export class ApiGateway implements Gateway {
   async users() {
     return (await this.http.get<PublicUser[]>("/users")).data;
   }
+  async manageUser(id: string, action: "delete" | "block" | "unblock") {
+    return (await this.http.post<{ affected: number }>(`/users/${id}/access`, { action, confirmed: true })).data;
+  }
   async save(
     resource: "users" | "municipalities" | "units" | "services",
     body: unknown,
@@ -85,8 +103,16 @@ export class ApiGateway implements Gateway {
       })
     ).data;
   }
+  async saveSpecialty(body: unknown, id?: string) {
+    return (await this.http.request<Specialty>({
+      method: id ? "PUT" : "POST", url: "/specialties" + (id ? "/" + id : ""), data: body,
+    })).data;
+  }
   async appointments() {
     return (await this.http.get<Appointment[]>("/appointments")).data;
+  }
+  async deleteAppointment(id: string) {
+    await this.http.delete("/appointments/" + id);
   }
   async createAppointment(data: unknown) {
     return (await this.http.post<Appointment>("/appointments", data)).data;
@@ -118,6 +144,9 @@ export class ApiGateway implements Gateway {
   }
   async read(id: string) {
     await this.http.patch("/notifications/" + id + "/read");
+  }
+  async readAllNotifications() {
+    return (await this.http.patch<{ ids: string[]; readAt: string }>("/notifications/read-all")).data;
   }
   async report(filters: Record<string, string>) {
     return (await this.http.get<Report>("/reports", { params: filters })).data;

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { FiEdit2, FiPlus, FiSearch } from "react-icons/fi";
+import { FiEdit2, FiEye, FiEyeOff, FiPlus, FiSearch, FiTrash2, FiLock, FiUnlock, FiAlertTriangle } from "react-icons/fi";
 import { useQuery } from "@tanstack/react-query";
 import {
   roleLabels,
@@ -9,6 +9,7 @@ import {
   type Municipality,
   type Unit,
   type Service,
+  type Specialty,
   type Role,
 } from "@vigia/contracts";
 import { useApp } from "../contexts/AppContext";
@@ -26,7 +27,7 @@ import {
 import { LocationFields } from "../components/LocationFields";
 
 type Resource = "municipalities" | "users" | "units" | "services";
-type RecordItem = Municipality | PublicUser | Unit | Service;
+type RecordItem = Municipality | PublicUser | Unit | Service | Specialty;
 interface Draft {
   id?: string;
   name: string;
@@ -34,10 +35,14 @@ interface Draft {
   state: string;
   ibgeCode: string;
   address: string;
-  room: string;
+  priorityGroups: string[];
   municipalityId: string;
   email: string;
   password: string;
+  specialtyId: string;
+  room: string;
+  rooms: string[];
+  relatedServices: { id?: string; name: string; active: boolean }[];
   role: Role;
   adminId: string;
   unitId: string;
@@ -61,42 +66,55 @@ const metadata = {
   },
   services: {
     title: "Serviços prestados",
-    description: "Defina os serviços oferecidos por cada unidade.",
-    singular: "serviço",
+    description: "Cadastre especialidades, salas de atendimento e os serviços relacionados.",
+    singular: "especialidade",
   },
 };
 export function DirectoryPage({ resource }: { resource: Resource }) {
   const { gateway, user, notice } = useApp();
   const catalog = useCatalog();
   const [search, setSearch] = useState("");
+  const [municipalityFilter, setMunicipalityFilter] = useState("");
   const users = useQuery({
     queryKey: ["users", user?.id],
     queryFn: () => gateway.users(),
     enabled: resource === "users" || (resource === "municipalities" && user?.role === "master"),
   });
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [userDecision, setUserDecision] = useState<{ target: PublicUser; action: "delete" | "block" | "unblock" } | null>(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const manage = useAction((decision: { target: PublicUser; action: "delete" | "block" | "unblock" }) => gateway.manageUser(decision.target.id, decision.action), (result) => {
+    const label = userDecision?.action === "delete" ? "excluído(s)" : userDecision?.action === "block" ? "bloqueado(s)" : "desbloqueado(s)";
+    setUserDecision(null);
+    setDeleteConfirmation("");
+    notice(`${result.affected} usuário(s) ${label}.`);
+  });
   const info = metadata[resource];
   const action = useAction(
     (data: Draft) => {
       const common = { name: data.name, active: data.active };
+      if (resource === "services") return gateway.saveSpecialty({ ...common, unitId: data.unitId, rooms: data.rooms, services: data.relatedServices }, data.id);
       const body = {
         municipalities: { ...common, state: data.state, ibgeCode: data.ibgeCode || null },
         units: {
           ...common,
           address: data.address,
+          priorityGroups: data.priorityGroups.map((group) => group.trim()).filter(Boolean),
           municipalityId: data.municipalityId || undefined,
         },
-        services: { ...common, unitId: data.unitId, room: data.room.trim() || null },
         users: {
           ...common,
           email: data.email,
           password: data.password || undefined,
           role: data.role,
+          specialtyId: data.role === "attendant" ? data.specialtyId || null : null,
+          room: data.role === "attendant" ? data.room || null : null,
           municipalityId: data.municipalityId || null,
           ...(data.role !== "master" && data.ibgeCode ? { state: data.state, ibgeCode: data.ibgeCode } : {}),
           adminId: data.adminId || null,
-          unitId: data.role === "receptionist" ? data.unitId || null : null,
-          assignments: data.role === "attendant" ? data.assignments : [],
+          unitId: data.role === "attendant" || data.role === "receptionist" || data.role === "coordinator" ? data.unitId || null : null,
+          assignments: [],
         },
       }[resource];
       return gateway.save(resource, body, data.id);
@@ -120,16 +138,24 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
       />
     );
   const data = catalog.data!;
-  const rows: RecordItem[] =
-    resource === "users" ? (users.data ?? []) : data[resource];
-  const visible = rows.filter(
-    (r) =>
-      r.name.toLowerCase().includes(search.toLowerCase()) ||
-      ("email" in r && r.email.includes(search.toLowerCase())),
-  );
+  const rows: RecordItem[] = resource === "users" ? (users.data ?? []) : resource === "services" ? data.specialties : data[resource];
+  const normalizedSearch = search.trim().toLocaleLowerCase("pt-BR");
+  const visible = rows.filter((row) => {
+    const matchesName = row.name.toLocaleLowerCase("pt-BR").includes(normalizedSearch);
+    const matchesEmail = "email" in row && row.email.toLocaleLowerCase("pt-BR").includes(normalizedSearch);
+    if (resource === "users") {
+      return (matchesName || matchesEmail) &&
+        (user?.role !== "master" || !municipalityFilter || ("municipalityId" in row && row.municipalityId === municipalityFilter));
+    }
+    return matchesName || matchesEmail;
+  });
   function edit(item?: RecordItem) {
+    setShowPassword(false);
     const municipality = item && "municipalityId" in item ? data.municipalities.find((m) => m.id === item.municipalityId)
       : user?.municipalityId ? data.municipalities.find((m) => m.id === user.municipalityId) : undefined;
+    const relatedServices = item && "unitId" in item && resource === "services"
+      ? data.services.filter((service) => service.specialtyId === item.id).map(({ id, name, active }) => ({ id, name, active }))
+      : [];
     setDraft({
       name: item?.name ?? "",
       active: item?.active ?? true,
@@ -137,13 +163,17 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
       state: item && "state" in item ? item.state : municipality?.state ?? "",
       ibgeCode: item && "ibgeCode" in item ? item.ibgeCode ?? "" : municipality?.ibgeCode ?? "",
       address: item && "address" in item ? item.address : "",
-      room: item && "room" in item ? item.room ?? "" : "",
+      priorityGroups: item && "priorityGroups" in item ? [...(item.priorityGroups ?? [])] : [],
       municipalityId:
         item && "municipalityId" in item
           ? (item.municipalityId ?? "")
           : (user?.municipalityId ?? ""),
       email: item && "email" in item ? item.email : "",
       password: "",
+      specialtyId: item && "specialtyId" in item ? item.specialtyId ?? "" : "",
+      room: item && "room" in item ? item.room ?? "" : "",
+      rooms: item && "rooms" in item && Array.isArray(item.rooms) ? item.rooms : resource === "services" ? [""] : [],
+      relatedServices: resource === "services" && !relatedServices.length ? [{ name: "", active: true }] : relatedServices,
       role: item && "role" in item ? item.role : "attendant",
       adminId:
         item && "adminId" in item
@@ -163,11 +193,9 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
       (u.active || draft?.assignments.some((a) => a.unitId === u.id)) &&
       (!draftMunicipality || u.municipalityId === draftMunicipality),
   );
-  const availableServices = data.services.filter(
-    (s) =>
-      (s.active || draft?.assignments.some((a) => a.serviceId === s.id)) &&
-      availableUnits.some((u) => u.id === s.unitId),
-  );
+  const availableSpecialties = data.specialties.filter((specialty) =>
+    specialty.unitId === draft?.unitId && (specialty.active || specialty.id === draft?.specialtyId));
+  const selectedSpecialty = data.specialties.find((specialty) => specialty.id === draft?.specialtyId);
   const admins = (users.data ?? []).filter(
     (u) =>
       u.role === "admin" &&
@@ -191,14 +219,23 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
         }
       />
       <div className="card">
-        <div className="table-toolbar">
+        <div className="table-toolbar wrap directory-toolbar">
+          {resource === "users" && user?.role === "master" && <label>
+            Município
+            <select aria-label="Filtrar usuários por município" value={municipalityFilter} onChange={(event) => setMunicipalityFilter(event.target.value)}>
+              <option value="">Todos os municípios</option>
+              {data.municipalities.map((municipality) => <option key={municipality.id} value={municipality.id}>
+                {municipality.name} · {municipality.state}
+              </option>)}
+            </select>
+          </label>}
           <label className="search-input">
             <FiSearch />
             <input
-              aria-label="Buscar cadastro"
+              aria-label={resource === "users" ? "Buscar usuário por nome ou e-mail" : "Buscar cadastro"}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por nome ou e-mail…"
+              placeholder={resource === "users" ? "Buscar por nome ou e-mail" : "Buscar por nome"}
             />
           </label>
           <span className="muted">{visible.length} registros</span>
@@ -242,7 +279,7 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
                               (m) => m.id === row.municipalityId,
                             )?.name ?? "Plataforma"}
                             {row.role === "attendant"
-                              ? " · " + row.assignments.length + " serviços"
+                              ? " · " + (data.specialties.find((specialty) => specialty.id === row.specialtyId)?.name || "Sem especialidade vinculada")
                               : ""}
                           </small>
                         </>
@@ -251,7 +288,9 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
                       ) : "unitId" in row ? (
                         <>
                           {data.units.find((u) => u.id === row.unitId)?.name}
-                          {"room" in row && row.room && <small>Sala: {row.room}</small>}
+                          {resource === "services" && "rooms" in row && <small>Salas: {row.rooms.join(", ")}</small>}
+                          {resource === "users" && "room" in row && row.room && <small>Sala: {row.room}</small>}
+                          {resource === "services" && <small>{data.services.filter((service) => service.specialtyId === row.id && service.active).map((service) => service.name).join(", ") || "Sem serviços ativos"}</small>}
                         </>
                       ) : (
                         data.municipalities.find(
@@ -266,13 +305,18 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
                     </td>
                     {"state" in row && <td>{users.isPending ? "Carregando..." : users.error ? <button className="button" onClick={() => void users.refetch()}>Recarregar usuários</button> : (users.data ?? []).filter((u) => u.municipalityId === row.id).length}</td>}
                     <td>
-                      <button
+                      <div className="user-row-actions"><button
                         className="icon-button"
                         onClick={() => edit(row)}
                         aria-label={"Editar " + row.name}
                       >
                         <FiEdit2 />
                       </button>
+                      {resource === "users" && user?.role === "master" && "role" in row && row.id !== user.id && <>
+                        <button type="button" className="icon-button" disabled={manage.isPending} title={row.active ? "Bloquear usuário" : "Desbloquear usuário"} aria-label={`${row.active ? "Bloquear" : "Desbloquear"} ${row.name}`} onClick={() => { manage.reset(); setUserDecision({ target: row, action: row.active ? "block" : "unblock" }); }}>{row.active ? <FiLock /> : <FiUnlock />}</button>
+                        <button type="button" className="icon-button remove-row-button" disabled={manage.isPending} title="Excluir usuário" aria-label={`Excluir ${row.name}`} onClick={() => { manage.reset(); setDeleteConfirmation(""); setUserDecision({ target: row, action: "delete" }); }}><FiTrash2 /></button>
+                      </>}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -281,6 +325,16 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
           </div>
         )}
       </div>
+      {userDecision && <Modal title={userDecision.action === "delete" ? "Excluir usuário" : userDecision.action === "block" ? "Bloquear usuário" : "Desbloquear usuário"} onClose={() => { if (!manage.isPending) setUserDecision(null); }}>
+        <form className="modal-body confirmation-body" onSubmit={(event) => { event.preventDefault(); if (!manage.isPending && (userDecision.action !== "delete" || deleteConfirmation === "EXCLUIR")) manage.mutate(userDecision); }}>
+          <div className="account-delete-warning"><FiAlertTriangle /><p>Deseja realmente {userDecision.action === "delete" ? "excluir" : userDecision.action === "block" ? "bloquear" : "desbloquear"} <strong>{userDecision.target.name}</strong>?</p></div>
+          {userDecision.target.role === "admin" && <p><strong>Esta ação também será aplicada a todos os usuários de {data.municipalities.find((item) => item.id === userDecision.target.municipalityId)?.name ?? "seu município"}, incluindo outros administradores e contas inativas.</strong></p>}
+          <p>{userDecision.action === "delete" ? "A exclusão é irreversível. Os históricos de atendimento serão preservados." : userDecision.action === "block" ? "Os acessos serão bloqueados e as sessões abertas serão encerradas imediatamente." : "As contas afetadas poderão entrar novamente. Contas excluídas não serão restauradas."}</p>
+          {userDecision.action === "delete" && <Field label="Digite EXCLUIR para confirmar" required><input autoComplete="off" spellCheck={false} pattern="EXCLUIR" required disabled={manage.isPending} value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} /></Field>}
+          {manage.error && <p className="form-error" role="alert">{manage.error.message}</p>}
+          <div className="form-actions"><button type="button" autoFocus className="button" disabled={manage.isPending} onClick={() => setUserDecision(null)}>Cancelar</button><button type="submit" className={userDecision.action === "unblock" ? "button primary" : "button danger"} disabled={manage.isPending || (userDecision.action === "delete" && deleteConfirmation !== "EXCLUIR")}>{manage.isPending ? "Aplicando…" : "Confirmar"}</button></div>
+        </form>
+      </Modal>}
       {draft && (
         <Modal
           title={(draft.id ? "Editar " : "Cadastrar ") + info.singular}
@@ -289,7 +343,7 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
           }}
         >
           <form onSubmit={submit} className="modal-body">
-            <Field label="Nome" required>
+            <Field label={resource === "services" ? "Especialidade" : "Nome"} required>
               <input
                 required
                 maxLength={150}
@@ -361,15 +415,20 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
                         : "Mínimo de 10 caracteres."
                     }
                   >
-                    <input
-                      type="password"
-                      autoComplete="new-password"
-                      required={!draft.id}
-                      minLength={10}
-                      maxLength={128}
-                      value={draft.password}
-                      onChange={(e) => update("password", e.target.value)}
-                    />
+                    <span className="password-input">
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        autoComplete="new-password"
+                        required={!draft.id}
+                        minLength={10}
+                        maxLength={128}
+                        value={draft.password}
+                        onChange={(e) => update("password", e.target.value)}
+                      />
+                      <button type="button" className="icon-button" aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"} title={showPassword ? "Ocultar senha" : "Mostrar senha"} onClick={() => setShowPassword((show) => !show)}>
+                        {showPassword ? <FiEyeOff /> : <FiEye />}
+                      </button>
+                    </span>
                   </Field>
                 </div>
                 <Field
@@ -394,12 +453,14 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
                         adminId: user?.role === "admin" ? user.id : "",
                         assignments: [],
                         unitId: "",
+                        specialtyId: "",
+                        room: "",
                       })
                     }
                   >
                     {(user?.role === "master"
-                      ? ["master", "admin", "attendant", "receptionist"]
-                      : ["attendant", "receptionist"]
+                      ? ["master", "admin", "attendant", "receptionist", "coordinator"]
+                      : ["attendant", "receptionist", "coordinator"]
                     ).map((r) => (
                       <option key={r} value={r}>
                         {roleLabels[r as Role]}
@@ -442,7 +503,7 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
               municipalityName={data.municipalities.find((m) => m.id === draft.municipalityId)?.name}
               onChange={(state, ibgeCode, name) => {
                 const selected = data.municipalities.find((m) => m.ibgeCode === ibgeCode || (m.state === state && m.name.localeCompare(name, "pt-BR", { sensitivity: "base" }) === 0));
-                setDraft({ ...draft, state, ibgeCode, municipalityId: selected?.id ?? "", adminId: "", assignments: [], unitId: "" });
+                setDraft({ ...draft, state, ibgeCode, municipalityId: selected?.id ?? "", adminId: "", assignments: [], unitId: "", specialtyId: "" });
               }}
             />}
             {resource === "units" && (
@@ -454,6 +515,14 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
                 />
               </Field>
             )}
+            {resource === "units" && <fieldset className="assignment-fieldset">
+              <legend>Grupos prioritários</legend>
+              {draft.priorityGroups.map((group, index) => <div className="related-entry-row" key={index}>
+                <Field label={`Grupo ${index + 1}`}><input maxLength={80} value={group} onChange={(event) => update("priorityGroups", draft.priorityGroups.map((value, position) => position === index ? event.target.value : value))} placeholder="Ex.: Gestantes" /></Field>
+                <button type="button" className="icon-button remove-row-button" aria-label={`Remover grupo ${index + 1}`} title="Remover grupo" onClick={() => update("priorityGroups", draft.priorityGroups.filter((_, position) => position !== index))}><FiTrash2 /></button>
+              </div>)}
+              <button type="button" className="button" disabled={draft.priorityGroups.length >= 20} onClick={() => update("priorityGroups", [...draft.priorityGroups, ""])}><FiPlus /> Adicionar grupo prioritário</button>
+            </fieldset>}
             {resource === "services" && (
               <>
               <Field label="Unidade" required>
@@ -479,13 +548,53 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
                     ))}
                 </select>
               </Field>
-              <Field label="Sala de atendimento" hint="Esta sala será anunciada quando uma senha deste serviço for chamada.">
-                <input maxLength={80} value={draft.room} onChange={(e) => update("room", e.target.value)} placeholder="Ex.: Sala 2" />
-              </Field>
+              <fieldset className="assignment-fieldset">
+                <legend>Salas de atendimento *</legend>
+                <p>Adicione todas as salas desta especialidade. Cada atendente escolherá sua sala ao ser vinculado.</p>
+                {draft.rooms.map((room, index) => <div className="related-entry-row" key={`room-${index}`}>
+                  <Field label={`Sala ${index + 1}`} required>
+                    <input required maxLength={80} value={room} onChange={(e) => update("rooms", draft.rooms.map((item, i) => i === index ? e.target.value : item))} placeholder="Ex.: Sala 2" />
+                  </Field>
+                  {draft.rooms.length > 1 && <button type="button" className="icon-button remove-row-button" title="Remover sala" aria-label={`Remover sala ${index + 1}`} onClick={() => update("rooms", draft.rooms.filter((_, i) => i !== index))}><FiTrash2 /></button>}
+                </div>)}
+                <button type="button" className="button" onClick={() => update("rooms", [...draft.rooms, ""])}><FiPlus /> Adicionar sala</button>
+              </fieldset>
+              <fieldset className="assignment-fieldset">
+                <legend>Serviços relacionados *</legend>
+                <p>Os atendentes desta especialidade poderão registrar esses serviços ao concluir o atendimento.</p>
+                {draft.relatedServices.map((service, index) => <div className="related-entry-row" key={service.id ?? `new-${index}`}>
+                  <Field label={`Serviço ${index + 1}`} required>
+                    <input required minLength={2} maxLength={150} value={service.name} onChange={(e) => update("relatedServices", draft.relatedServices.map((item, i) => i === index ? { ...item, name: e.target.value } : item))} />
+                  </Field>
+                  {draft.relatedServices.length > 1 && <button type="button" className="icon-button remove-row-button" title="Remover serviço" aria-label={`Remover serviço ${index + 1}`} onClick={() => update("relatedServices", draft.relatedServices.filter((_, i) => i !== index))}><FiTrash2 /></button>}
+                </div>)}
+                <button type="button" className="button" onClick={() => update("relatedServices", [...draft.relatedServices, { name: "", active: true }])}><FiPlus /> Adicionar serviço</button>
+              </fieldset>
               </>
             )}
             {resource === "users" && isMunicipalStaff(draft.role) && (
               <>
+                {draft.role === "attendant" && <>
+                  <Field label="Unidade de atuação" required>
+                    <select required value={draft.unitId} onChange={(e) => setDraft({ ...draft, unitId: e.target.value, specialtyId: "", room: "", assignments: [] })}>
+                      <option value="">Selecione a unidade</option>
+                      {availableUnits.filter((u) => u.active && u.municipalityId === draftMunicipality).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Especialidade" required hint="A sala e os serviços prestados vêm do cadastro da especialidade.">
+                    <select required value={draft.specialtyId} disabled={!draft.unitId} onChange={(e) => setDraft({ ...draft, specialtyId: e.target.value, room: "" })}>
+                      <option value="">Selecione a especialidade</option>
+                      {availableSpecialties.map((specialty) => <option key={specialty.id} value={specialty.id}>{specialty.name}</option>)}
+                    </select>
+                    {selectedSpecialty && <small>Salas disponíveis: {selectedSpecialty.rooms.join(", ")} · Serviços: {data.services.filter((service) => service.specialtyId === selectedSpecialty.id && service.active).map((service) => service.name).join(", ") || "Nenhum serviço ativo"}</small>}
+                  </Field>
+                  {selectedSpecialty && <Field label="Sala de atendimento" required>
+                    <select required value={draft.room} onChange={(e) => update("room", e.target.value)}>
+                      <option value="">Selecione a sala</option>
+                      {selectedSpecialty.rooms.map((room) => <option key={room} value={room}>{room}</option>)}
+                    </select>
+                  </Field>}
+                </>}
                 {user?.role === "master" && (
                   <Field label="Administrador responsável" required>
                     <select
@@ -502,56 +611,22 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
                     </select>
                   </Field>
                 )}
-                {draft.role === "attendant" && <fieldset className="assignment-fieldset">
-                  <legend>Vínculos de unidade e serviço *</legend>
-                  <p>O atendente acessa as filas dos serviços selecionados.</p>
-                  {availableServices.map((s) => (
-                    <label className="check" key={s.id}>
-                      <input
-                        type="checkbox"
-                        checked={draft.assignments.some(
-                          (a) => a.serviceId === s.id,
-                        )}
-                        onChange={(e) =>
-                          update(
-                            "assignments",
-                            e.target.checked
-                              ? [
-                                  ...draft.assignments,
-                                  { unitId: s.unitId, serviceId: s.id },
-                                ]
-                              : draft.assignments.filter(
-                                  (a) => a.serviceId !== s.id,
-                                ),
-                          )
-                        }
-                      />
-                      <span>
-                        <strong>{s.name}</strong>
-                        <small>
-                          {data.units.find((u) => u.id === s.unitId)?.name}
-                        </small>
-                      </span>
-                    </label>
-                  ))}
-                  {!availableServices.length && (
-                    <p>Cadastre uma unidade e seus serviços ativos.</p>
-                  )}
-                </fieldset>}
-                {draft.role === "receptionist" && <>
-                  <Field label="Unidade da recepção" required hint="Todos os serviços desta unidade ficam disponíveis automaticamente.">
+                {draft.role === "attendant" && !availableSpecialties.length && draft.unitId && <p className="muted">Cadastre primeiro uma especialidade e seus serviços na página Serviços prestados.</p>}
+                {(draft.role === "receptionist" || draft.role === "coordinator") && <>
+                  <Field label={draft.role === "coordinator" ? "Unidade do coordenador" : "Unidade da recepção"} required hint={draft.role === "coordinator" ? "O coordenador poderá visualizar somente os dados desta unidade." : "Todos os serviços desta unidade ficam disponíveis automaticamente."}>
                     <select required value={draft.unitId} onChange={(e) => update("unitId", e.target.value)}>
                       <option value="">Selecione a unidade</option>
                       {availableUnits.filter((u) => u.active && u.municipalityId === draftMunicipality).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                     </select>
                   </Field>
-                  <div className="info-note">A recepção registra atendimentos para qualquer serviço da unidade escolhida e acompanha suas filas e encaminhamentos. Não é necessário selecionar serviços individualmente.</div>
+                  {draft.role === "receptionist" && <div className="info-note">A recepção registra atendimentos para qualquer serviço da unidade escolhida e acompanha suas filas e encaminhamentos. Não é necessário selecionar serviços individualmente.</div>}
                 </>}
               </>
             )}
             <label className="check">
               <input
                 type="checkbox"
+                disabled={resource === "users" && !!draft.id && user?.role === "master"}
                 checked={draft.active}
                 onChange={(e) => update("active", e.target.checked)}
               />{" "}

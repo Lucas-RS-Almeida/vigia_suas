@@ -12,12 +12,15 @@ export function InvitationsPage() {
   const users = useQuery({ queryKey: ["invitation-admins"], queryFn: () => gateway.users() });
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"admin" | "attendant" | "receptionist">("admin");
+  const [role, setRole] = useState<"admin" | "attendant" | "receptionist" | "coordinator">("admin");
   const [adminId, setAdminId] = useState("");
   const [unitId, setUnitId] = useState("");
   const catalog = useCatalog();
   const [validHours, setValidHours] = useState(72);
   const [link, setLink] = useState("");
+  const [renewing, setRenewing] = useState<Invitation | null>(null);
+  const recover = useAction((id: string) => gateway.invitationLink(id), (result) => setLink(`${window.location.origin}/cadastro?convite=${result.token}`));
+  const renew = useAction((id: string) => gateway.renewInvitationLink(id), (result) => { setRenewing(null); setLink(`${window.location.origin}/cadastro?convite=${result.token}`); });
   const [revoking, setRevoking] = useState<Invitation | null>(null);
   const create = useAction((data: InvitationInput) => gateway.createInvitation(data), (result) => {
     setLink(`${window.location.origin}/cadastro?convite=${result.token}`);
@@ -31,20 +34,20 @@ export function InvitationsPage() {
     catch { notice("Selecione e copie o link exibido abaixo."); }
   }
   function submit(event: FormEvent) {
-    event.preventDefault(); create.mutate({ email: email.trim(), role, adminId: role !== "admin" ? adminId : null, unitId: role === "receptionist" ? unitId : null, validHours });
+    event.preventDefault(); create.mutate({ email: email.trim(), role, adminId: role !== "admin" ? adminId : null, unitId: role !== "admin" ? unitId : null, validHours });
   }
   if (invitations.isPending) return <Loading />;
   if (invitations.error) return <ErrorState error={invitations.error} retry={() => void invitations.refetch()} />;
   return <>
     <Header title="Convites de acesso" description="Gere links exclusivos, com validade e uso único, para cadastrar usuários."
       action={<button className="button primary" onClick={() => setOpen(true)}><FiPlus /> Criar convite</button>} />
-    {link && <div className="card invitation-result" role="status">
+    {link && <Modal title="Link do convite" onClose={() => setLink("")}><div className="modal-body invitation-result">
       <h3><FiLink /> Convite pronto para enviar</h3>
-      <p>Este link aparece somente agora. Ele deixa de funcionar após o primeiro cadastro ou ao vencer o prazo.</p>
+      <p>O link deixa de funcionar após o primeiro cadastro ou ao vencer o prazo.</p>
       <div className="invitation-link"><input aria-label="Link do convite" readOnly value={link} onFocus={(e) => e.target.select()} />
         <button className="button primary" onClick={() => void copy()}><FiCopy /> Copiar link</button></div>
       <button className="button" onClick={() => setLink("")}>Fechar link</button>
-    </div>}
+    </div></Modal>}
     <div className="card"><div className="table-wrap">
       {!invitations.data?.length ? <Empty title="Nenhum convite criado" description="Crie um convite e envie o link para o usuário." /> :
         <table><thead><tr><th>E-mail</th><th>Nível</th><th>Validade</th><th>Situação</th><th /></tr></thead>
@@ -53,14 +56,18 @@ export function InvitationsPage() {
             return <tr key={invite.id}><td><strong>{invite.email}</strong><small>Criado em {date(invite.createdAt)}</small></td>
               <td>{roleLabels[invite.role]}</td><td>{date(invite.expiresAt)}</td>
               <td><Tag tone={available ? "resolved" : "neutral"}>{invite.usedAt ? "Utilizado" : invite.revokedAt ? "Revogado" : available ? "Disponível" : "Expirado"}</Tag></td>
-              <td>{available && <button className="button" onClick={() => setRevoking(invite)}><FiXCircle /> Revogar</button>}</td></tr>;
+              <td>{available && <div className="user-row-actions">
+                {invite.canRecoverLink && <button type="button" className="button" disabled={recover.isPending} onClick={() => recover.mutate(invite.id)}><FiLink /> Ver link</button>}
+                <button type="button" className="button" onClick={() => { renew.reset(); setRenewing(invite); }}><FiPlus /> Gerar novo link</button>
+                <button type="button" className="button" onClick={() => setRevoking(invite)}><FiXCircle /> Revogar</button>
+              </div>}</td></tr>;
           })}</tbody></table>}
     </div></div>
     {open && <Modal title="Criar convite de cadastro" onClose={() => { if (!create.isPending) setOpen(false); }}>
       <form className="modal-body" onSubmit={submit}>
         <Field label="E-mail do destinatário" required><input type="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
         <Field label="Nível autorizado" required><select value={role} onChange={(e) => { setRole(e.target.value as typeof role); setUnitId(""); }}>
-          <option value="admin">Admin municipal</option><option value="attendant">Atendente</option><option value="receptionist">Recepcionista</option>
+          <option value="admin">Admin municipal</option><option value="attendant">Atendente</option><option value="receptionist">Recepcionista</option><option value="coordinator">Coordenador</option>
         </select></Field>
         {role !== "admin" && <Field label="Administrador responsável" required>
           <select value={adminId} required disabled={users.isPending || !!users.error} onChange={(e) => { setAdminId(e.target.value); setUnitId(""); }}>
@@ -69,7 +76,7 @@ export function InvitationsPage() {
           </select>
           {users.error && <div role="alert">{users.error.message}<button type="button" onClick={() => void users.refetch()}>Tentar novamente</button></div>}
         </Field>}
-        {role === "receptionist" && <Field label="Unidade da recepção" required hint="O usuário terá acesso a todos os serviços desta unidade.">
+        {role !== "admin" && <Field label={role === "coordinator" ? "Unidade do coordenador" : role === "attendant" ? "Unidade de atuação do especialista" : "Unidade da recepção"} required hint={role === "coordinator" ? "O usuário poderá visualizar somente os dados desta unidade." : role === "attendant" ? "O administrador vinculará a especialidade e os serviços após o cadastro." : "O usuário terá acesso a todos os serviços desta unidade."}>
           <select required value={unitId} disabled={!adminId || catalog.isPending || !!catalog.error} onChange={(e) => setUnitId(e.target.value)}>
             <option value="">Selecione a unidade</option>
             {catalog.data?.units.filter((u) => u.active && u.municipalityId === users.data?.find((a) => a.id === adminId)?.municipalityId)
@@ -83,6 +90,12 @@ export function InvitationsPage() {
         <div className="info-note">O município será escolhido no cadastro. Para atendentes e recepcionistas, ele deve ser o mesmo do administrador responsável.</div>
         <div className="form-actions"><button className="button" type="button" onClick={() => setOpen(false)} disabled={create.isPending}>Cancelar</button><Primary pending={create.isPending}>Gerar link</Primary></div>
       </form>
+    </Modal>}
+    {renewing && <Modal title="Gerar novo link?" onClose={() => { if (!renew.isPending) setRenewing(null); }}>
+      <div className="modal-body confirmation-body"><p>Gerar outro link para <strong>{renewing.email}</strong>?</p><p>O link anterior deixará de funcionar. A validade e o destinatário serão mantidos.</p>
+        {renew.error && <p className="form-error" role="alert">{renew.error.message}</p>}
+        <div className="form-actions"><button type="button" className="button" disabled={renew.isPending} onClick={() => setRenewing(null)}>Cancelar</button><button type="button" className="button primary" disabled={renew.isPending} onClick={() => renew.mutate(renewing.id)}>{renew.isPending ? "Gerando…" : "Gerar novo link"}</button></div>
+      </div>
     </Modal>}
     {revoking && <Modal title="Revogar convite?" onClose={() => { if (!revoke.isPending) setRevoking(null); }}>
       <div className="modal-body"><p>O link enviado para <strong>{revoking.email}</strong> deixará de funcionar.</p>

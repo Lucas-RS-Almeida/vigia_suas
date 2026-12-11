@@ -15,6 +15,7 @@ import {
   FiLogOut,
   FiMenu,
   FiX,
+  FiSettings,
 } from "react-icons/fi";
 import { useApp } from "../contexts/AppContext";
 import {
@@ -57,9 +58,11 @@ export function Layout() {
       icon: FiPlus,
       group: "ATENDIMENTO",
     }] : []),
-    { to: "/queue", name: "Fila de atendimento", icon: FiList },
+    ...(user?.role === "admin"
+      ? [{ to: "/appointments/records", name: "Atendimentos registrados", icon: FiList }]
+      : [{ to: "/queue", name: "Fila de atendimento", icon: FiList }]),
     ...(user?.role === "attendant" ? [{ to: "/call-panel", name: "Chamado de senhas", icon: FiPhoneCall, group: "ATENDIMENTO" }] : []),
-    { to: "/notifications", name: "Notificações", icon: FiBell },
+    ...(user?.role !== "master" ? [{ to: "/notifications", name: "Notificações", icon: FiBell }] : []),
     { to: "/referrals", name: "Encaminhamentos", icon: FiSend },
     { to: "/reports", name: "Relatórios", icon: FiBarChart2, group: "GESTÃO" },
     ...(user?.role === "master"
@@ -76,10 +79,15 @@ export function Layout() {
     ...(canManageUsers(user?.role)
       ? [
           { to: "/users", name: "Usuários e acessos", icon: FiUsers },
+        ]
+      : []),
+    ...(user?.role === "admin"
+      ? [
           { to: "/units", name: "Unidades", icon: FiHome },
           { to: "/services", name: "Serviços prestados", icon: FiLayers },
         ]
       : []),
+    { to: "/minha-conta", name: "Minha conta", icon: FiSettings, group: "CONTA" },
   ];
   return (
     <div className="app-shell">
@@ -175,14 +183,14 @@ export function Layout() {
               <i />
               {connection}
             </span>
-            <Link
+            {user?.role !== "master" && <Link
               className="notification-button"
               to="/notifications"
               aria-label={unread + " notificações não lidas"}
             >
               <FiBell />
               {unread > 0 && <b>{unread > 99 ? "99+" : unread}</b>}
-            </Link>
+            </Link>}
             <div className="avatar">{user?.name.slice(0, 1)}</div>
           </div>
         </div>

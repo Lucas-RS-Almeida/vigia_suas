@@ -1,4 +1,6 @@
+import { formatDocument } from "@vigia/contracts";
 import { useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate, Link } from "react-router-dom";
 import { FiList, FiInfo } from "react-icons/fi";
 import { useApp } from "../contexts/AppContext";
@@ -22,9 +24,17 @@ export function NewAppointmentPage() {
   const [demand, setDemand] = useState("");
   const [description, setDescription] = useState("");
   const [unitId, setUnit] = useState(user?.role === "receptionist" ? user.unitId ?? "" : "");
-  const [serviceId, setService] = useState("");
+  const [specialtyId, setSpecialty] = useState("");
   const [priority, setPriority] = useState("standard");
+  const priorityGroups = query.data?.units.find((unit) => unit.id === unitId)?.priorityGroups ?? [];
+  const selectedPriority = priority.startsWith("group:") && !priorityGroups.includes(priority.slice(6)) ? "standard" : priority;
+  const priorityGroup = selectedPriority.startsWith("group:") ? selectedPriority.slice(6) : null;
   const [requestId] = useState(() => crypto.randomUUID());
+  const specialists = useQuery({
+    queryKey: ["unit-specialists", unitId],
+    queryFn: () => gateway.specialists(unitId),
+    enabled: !!unitId,
+  });
   const action = useAction(
     () =>
       gateway.createAppointment({
@@ -33,8 +43,9 @@ export function NewAppointmentPage() {
         demand,
         description,
         unitId,
-        serviceId,
-        priority,
+        specialtyId,
+        priority: priorityGroup ? "priority" : selectedPriority,
+        priorityGroup,
         requestId,
       }),
     (item) => {
@@ -68,7 +79,7 @@ export function NewAppointmentPage() {
     allowed.some((s) => s.unitId === u.id),
   );
   const unit = units.find((u) => u.id === unitId);
-  const service = allowed.find((s) => s.id === serviceId);
+  const specialist = specialists.data?.find((item) => item.id === specialtyId);
   function submit(event: FormEvent) {
     event.preventDefault();
     action.mutate(undefined);
@@ -82,11 +93,11 @@ export function NewAppointmentPage() {
       {!allowed.length ? (
         <div className="card">
           <Empty
-            title="Nenhum serviço disponível para o seu acesso"
+            title="Nenhuma unidade disponível para o seu acesso"
             description={
               user?.role === "attendant"
-                ? "Peça ao administrador o vínculo com uma unidade e serviço ativos."
-                : "Cadastre um município ativo, suas unidades e os serviços prestados."
+                ? "Peça ao administrador o vínculo com uma unidade e serviços ativos."
+                : "Cadastre um município ativo, suas unidades e os especialistas com serviços vinculados."
             }
             action={
               user?.role !== "attendant" ? (
@@ -104,30 +115,24 @@ export function NewAppointmentPage() {
               <div className="section-heading compact">
                 <div>
                   <h2>Dados do cidadão</h2>
-                  <p>Informe o nome e o CPF de quem busca atendimento.</p>
+                  <p>Informe o nome e o CPF ou CNPJ de quem busca atendimento.</p>
                 </div>
               </div>
               <div className="form-grid">
-                <Field label="CPF" required>
+                <Field label="CPF ou CNPJ" required>
                   <input
                     required
                     inputMode="numeric"
                     autoComplete="off"
-                    placeholder="000.000.000-00"
-                    maxLength={14}
+                    placeholder="CPF ou CNPJ"
+                    pattern={String.raw`(?:\d{3}\.\d{3}\.\d{3}-\d{2}|\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2})`}
+                    title="Informe um CPF com 11 dígitos ou um CNPJ com 14 dígitos."
+                    maxLength={18}
                     value={cpf}
-                    onChange={(e) => {
-                      const n = e.target.value.replace(/\D/g, "").slice(0, 11);
-                      setCpf(
-                        n
-                          .replace(/(\d{3})(\d)/, "$1.$2")
-                          .replace(/(\d{3})(\d)/, "$1.$2")
-                          .replace(/(\d{3})(\d{1,2})$/, "$1-$2"),
-                      );
-                    }}
+                    onChange={(e) => setCpf(formatDocument(e.target.value))}
                   />
                 </Field>
-                <Field label="Nome completo" required>
+                <Field label="Nome completo ou razão social" required>
                   <input
                     required
                     minLength={2}
@@ -138,7 +143,7 @@ export function NewAppointmentPage() {
                 </Field>
               </div>
               <hr />
-              <h2 className="form-title">Demanda e serviço</h2>
+              <h2 className="form-title">Demanda e especialista</h2>
               <div className="form-grid">
                 <Field label="Unidade" required>
                   <select
@@ -146,7 +151,8 @@ export function NewAppointmentPage() {
                     value={unitId}
                     onChange={(e) => {
                       setUnit(e.target.value);
-                      setService("");
+                      setPriority("standard");
+                      setSpecialty("");
                     }}
                   >
                     <option value="">Selecione a unidade</option>
@@ -163,22 +169,17 @@ export function NewAppointmentPage() {
                     ))}
                   </select>
                 </Field>
-                <Field label="Serviço desejado" required>
+                <Field label="Especialidade" required hint="A fila ficará disponível para os atendentes vinculados a esta especialidade.">
                   <select
                     required
-                    value={serviceId}
-                    onChange={(e) => setService(e.target.value)}
+                    value={specialtyId}
+                    onChange={(e) => setSpecialty(e.target.value)}
                     disabled={!unitId}
                   >
-                    <option value="">Selecione o serviço</option>
-                    {allowed
-                      .filter((s) => s.unitId === unitId)
-                      .map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
+                    <option value="">{specialists.isPending ? "Carregando especialistas…" : "Selecione o especialista"}</option>
+                    {specialists.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                   </select>
+                  {specialists.error && <button type="button" className="button" onClick={() => void specialists.refetch()}>Tentar carregar especialistas novamente</button>}
                 </Field>
               </div>
               <Field label="Demanda" required>
@@ -210,11 +211,12 @@ export function NewAppointmentPage() {
               </Field>
               <Field label="Ordem de atendimento">
                 <select
-                  value={priority}
+                  value={selectedPriority}
                   onChange={(e) => setPriority(e.target.value)}
                 >
                   <option value="standard">Padrão</option>
                   <option value="priority">Prioritário</option>
+                  {priorityGroups.map((group) => <option key={group} value={`group:${group}`}>{group}</option>)}
                 </select>
               </Field>
             </div>
@@ -227,7 +229,7 @@ export function NewAppointmentPage() {
                 <h2>Entrada na fila</h2>
                 <p>
                   O registro gera uma senha e direciona o atendimento para a
-                  equipe do serviço.
+                  fila do especialista escolhido.
                 </p>
                 <dl>
                   <div>
@@ -235,13 +237,13 @@ export function NewAppointmentPage() {
                     <dd>{unit?.name ?? "Selecione"}</dd>
                   </div>
                   <div>
-                    <dt>Serviço</dt>
-                    <dd>{service?.name ?? "Selecione"}</dd>
+                    <dt>Especialidade</dt>
+                    <dd>{specialist?.name ?? "Selecione"}</dd>
                   </div>
                   <div>
                     <dt>Prioridade</dt>
                     <dd>
-                      {priority === "priority" ? "Prioritário" : "Padrão"}
+                      {priorityGroup ?? (selectedPriority === "priority" ? "Prioritário" : "Padrão")}
                     </dd>
                   </div>
                 </dl>
@@ -249,7 +251,7 @@ export function NewAppointmentPage() {
               <div className="info-note">
                 <FiInfo />
                 <span>
-                  A equipe vinculada ao serviço recebe uma notificação após o
+                  O especialista escolhido recebe uma notificação após o
                   cadastro.
                 </span>
               </div>

@@ -23,6 +23,8 @@ interface ContextValue {
   }) => Promise<void>;
   logout: () => Promise<void>;
   notice: (message: string) => void;
+  updateUser: (user: PublicUser) => void;
+  clearSession: () => void;
 }
 const AppContext = createContext<ContextValue | null>(null);
 export function AppProvider({
@@ -155,6 +157,8 @@ export function AppProvider({
         login,
         logout,
         notice: setToast,
+        updateUser: setUser,
+        clearSession: expire,
       }}
     >
       {children}

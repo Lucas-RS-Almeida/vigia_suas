@@ -6,7 +6,7 @@ import { Brand } from "../components/Layout";
 import { Field } from "../components/ui";
 
 export function LoginPage() {
-  const { user, login } = useApp();
+  const { user, login, loading } = useApp();
   const location = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -15,6 +15,15 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const next = (location.state as { from?: string } | null)?.from ?? "/";
+  if (loading)
+    return (
+      <div className="login-auth-check">
+        <Brand />
+        <div className="loading" role="status" aria-live="polite">
+          <span /> Verificando sua sessão…
+        </div>
+      </div>
+    );
   if (user)
     return (
       <Navigate

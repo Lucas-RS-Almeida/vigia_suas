@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { outcomeLabels, canProvideCare, type Outcome } from "@vigia/contracts";
+import { formatDocument, outcomeLabels, canProvideCare, type Outcome } from "@vigia/contracts";
 import {
   FiArrowLeft,
   FiCheck,
   FiMinus,
   FiX,
   FiArrowRight,
+  FiTrash2,
 } from "react-icons/fi";
 import { useApp } from "../contexts/AppContext";
 import { useCatalog, useAction } from "../application/queries";
@@ -38,7 +39,8 @@ export function AppointmentPage() {
   const [refer, setRefer] = useState(false);
   const [destination, setDestination] = useState("");
   const [reason, setReason] = useState("");
-  const [callDestination, setCallDestination] = useState("Guichê 1");
+  const callDestination = user?.room?.trim() || "Sala de atendimento";
+  const [providedServiceId, setProvidedServiceId] = useState("");
   const navigate = useNavigate();
   const call = useAction(() => gateway.call(id, callDestination), () => notice("Senha chamada no painel da unidade."));
   const noShow = useAction(() => gateway.noShow(id, callDestination), (result) => {
@@ -54,8 +56,9 @@ export function AppointmentPage() {
       gateway.finish(id, {
         outcome,
         notes,
+        providedServiceId: user?.role === "attendant" ? providedServiceId : undefined,
         action: refer ? "refer" : "complete",
-        destinationServiceId: refer ? destination : undefined,
+        destinationSpecialtyId: refer ? destination : undefined,
         referralReason: refer ? reason : undefined,
       }),
     () =>
@@ -65,6 +68,10 @@ export function AppointmentPage() {
           : "Resultado registrado.",
       ),
   );
+  const removeAppointment = useAction(() => gateway.deleteAppointment(id), () => {
+    notice("Atendimento e histórico excluídos.");
+    navigate("/appointments/records");
+  });
   if (query.isLoading || catalog.isLoading) return <Loading />;
   if (query.error || catalog.error)
     return (
@@ -76,18 +83,18 @@ export function AppointmentPage() {
         }}
       />
     );
-  const { appointment: item, events } = query.data!;
+  const { appointment: item, events, specialist } = query.data!;
   const unit = catalog.data?.units.find((u) => u.id === item.unitId);
   const service = catalog.data?.services.find((s) => s.id === item.serviceId);
-  const destinations =
-    catalog.data?.services.filter(
-      (s) =>
-        s.active &&
-        s.unitId !== item.unitId &&
-        s.municipalityId === item.municipalityId &&
-        catalog.data?.units.some((u) => u.id === s.unitId && u.active),
-    ) ?? [];
-  const canFinish =
+  const assignedServices = new Set(user?.assignments.map((assignment) => assignment.serviceId) ?? []);
+  const activeSpecialties = new Set(catalog.data?.specialties.filter((specialty) => specialty.active).map((specialty) => specialty.id) ?? []);
+  const providedServices = catalog.data?.services.filter((s) => s.active && (!s.specialtyId || activeSpecialties.has(s.specialtyId)) && s.unitId === item.unitId && (assignedServices.has(s.id) || (!!user?.specialtyId && s.specialtyId === user.specialtyId))) ?? [];
+  const destinations = catalog.data?.specialties.filter((specialty) =>
+    specialty.active && specialty.unitId !== item.unitId && specialty.municipalityId === item.municipalityId &&
+    catalog.data?.units.some((u) => u.id === specialty.unitId && u.active) &&
+    catalog.data?.services.some((service) => service.active && service.unitId === specialty.unitId && service.specialtyId === specialty.id),
+  ) ?? [];
+  const canFinish = user?.role !== "admin" &&
     canProvideCare(user?.role) &&
     item.status === "in_progress" &&
     (user?.role !== "attendant" || item.assignedTo === user.id);
@@ -97,20 +104,23 @@ export function AppointmentPage() {
   }
   return (
     <>
-      <Link className="back-link" to="/queue">
-        <FiArrowLeft /> Voltar à fila
+      <Link className="back-link" to={user?.role === "admin" ? "/appointments/records" : "/queue"}>
+        <FiArrowLeft /> {user?.role === "admin" ? "Voltar aos atendimentos" : "Voltar à fila"}
       </Link>
       <Header
         title={
-          item.status === "in_progress"
+          canFinish
             ? "Registrar resultado"
             : "Detalhes do atendimento"
         }
         description={item.protocol + " · " + ticket(item.ticket)}
         action={<Badge status={item.status} />}
       />
-      <div className="appointment-ticket-tools"><TicketActions id={item.id} />
-        {(user?.role === "receptionist" || user?.role === "admin" || user?.role === "master") && <WaitingLink unitId={item.unitId} />}
+      <div className="appointment-ticket-tools">{user?.role !== "admin" && user?.role !== "master" && <TicketActions id={item.id} />}
+        {user?.role === "receptionist" && <WaitingLink unitId={item.unitId} />}
+        {user?.role === "admin" && <button type="button" className="button danger" disabled={removeAppointment.isPending} onClick={() => {
+          if (window.confirm(`Excluir o atendimento ${item.protocol} de ${item.citizenName}? O histórico e as continuidades vinculadas também serão removidos.`)) removeAppointment.mutate(undefined);
+        }}><FiTrash2 /> Excluir atendimento</button>}
       </div>
       <div className="case-ribbon">
         <div className="person">
@@ -123,12 +133,13 @@ export function AppointmentPage() {
           </div>
           <div>
             <strong>{item.citizenName}</strong>
-            <small>CPF •••.•••.•••-{item.cpf.slice(-2)}</small>
+            <small>{item.cpf.length > 11 ? "CNPJ" : "CPF"} {user?.role === "admin" ? formatDocument(item.cpf) : item.cpf.length > 11 ? `**.***.***/****-${item.cpf.slice(-2)}` : `***.***.***-${item.cpf.slice(-2)}`}</small>
           </div>
         </div>
         <div>
-          <small>Serviço</small>
-          <strong>{service?.name}</strong>
+          <small>{item.specialtyId ? "Especialidade" : "Especialista"}</small>
+          <strong>{specialist?.name ?? "A definir"}{specialist?.specialty ? ` · ${specialist.specialty}` : ""}</strong>
+          {service && <small>Serviço prestado: {service.name}</small>}
         </div>
         <div>
           <small>Unidade</small>
@@ -147,7 +158,7 @@ export function AppointmentPage() {
             <p className="text-block">{item.description}</p>
             <div className="info-row">
               <Tag>
-                {item.priority === "priority" ? "Prioritário" : "Ordem padrão"}
+                {item.priorityGroup ?? (item.priority === "priority" ? "Prioritário" : "Ordem padrão")}
               </Tag>
               {item.startedAt && (
                 <span className="muted">Início em {date(item.startedAt)}</span>
@@ -155,7 +166,7 @@ export function AppointmentPage() {
             </div>
             {["waiting", "called", "no_show"].includes(item.status) && user?.role === "attendant" && (
               <div className="form-actions">
-                <Field label="Local da chamada"><input value={callDestination} maxLength={80} onChange={(e) => setCallDestination(e.target.value)} placeholder="Ex.: Sala 2, Guichê 1" /></Field>
+                <Field label="Sala de atendimento"><input value={callDestination} readOnly /></Field>
                 <button className="button" disabled={call.isPending || !callDestination.trim()} onClick={() => call.mutate(undefined)}>{item.status === "called" ? "Chamar novamente" : "Chamar senha"}</button>
                 {item.status === "called" && <>
                 <button
@@ -170,7 +181,7 @@ export function AppointmentPage() {
                 </>}
               </div>
             )}
-            {item.status === "called" && canProvideCare(user?.role) && user?.role !== "attendant" && <div className="form-actions"><button className="button primary" disabled={start.isPending} onClick={() => start.mutate(undefined)}>{start.isPending ? "Iniciando…" : "Iniciar atendimento"}<FiArrowRight /></button></div>}
+            {item.status === "called" && canProvideCare(user?.role) && user?.role !== "attendant" && user?.role !== "admin" && user?.role !== "master" && <div className="form-actions"><button className="button primary" disabled={start.isPending} onClick={() => start.mutate(undefined)}>{start.isPending ? "Iniciando…" : "Iniciar atendimento"}<FiArrowRight /></button></div>}
           </section>
           {canFinish && (
             <form className="card form-card mt" onSubmit={submit}>
@@ -212,6 +223,12 @@ export function AppointmentPage() {
                   onChange={(e) => setNotes(e.target.value)}
                 />
               </Field>
+              {user?.role === "attendant" && <Field label="Serviço prestado" required>
+                <select required value={providedServiceId} onChange={(e) => setProvidedServiceId(e.target.value)}>
+                  <option value="">Selecione o serviço realizado</option>
+                  {providedServices.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                </select>
+              </Field>}
               <label className="check">
                 <input
                   type="checkbox"
@@ -227,20 +244,20 @@ export function AppointmentPage() {
               </label>
               {refer && (
                 <div className="referral-fields">
-                  <Field label="Serviço de destino" required>
+                  <Field label="Especialidade de destino" required>
                     <select
                       required
                       value={destination}
                       onChange={(e) => setDestination(e.target.value)}
                     >
                       <option value="">Selecione outra unidade</option>
-                      {destinations.map((s) => (
-                        <option key={s.id} value={s.id}>
+                      {destinations.map((specialty) => (
+                        <option key={specialty.id} value={specialty.id}>
                           {
-                            catalog.data?.units.find((u) => u.id === s.unitId)
+                            catalog.data?.units.find((u) => u.id === specialty.unitId)
                               ?.name
                           }{" "}
-                          · {s.name}
+                          · {specialty.name}
                         </option>
                       ))}
                     </select>
@@ -257,8 +274,7 @@ export function AppointmentPage() {
                   </Field>
                   {!destinations.length && (
                     <p className="form-error">
-                      Cadastre um serviço ativo em outra unidade deste
-                      município.
+                      Cadastre uma especialidade com serviço ativo em outra unidade deste município.
                     </p>
                   )}
                 </div>

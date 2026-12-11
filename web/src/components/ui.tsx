@@ -186,12 +186,14 @@ export function Stat({
 export function Primary({
   children,
   pending = false,
+  disabled = false,
 }: {
   children: ReactNode;
   pending?: boolean;
+  disabled?: boolean;
 }) {
   return (
-    <button className="button primary" type="submit" disabled={pending}>
+    <button className="button primary" type="submit" disabled={pending || disabled}>
       {pending ? "Salvando…" : children}
       {!pending && <FiArrowRight />}
     </button>

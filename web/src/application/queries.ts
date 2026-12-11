@@ -23,7 +23,7 @@ export function useNotifications() {
   return useQuery({
     queryKey: ["notifications", user?.id],
     queryFn: () => gateway.notifications(),
-    enabled: !!user,
+    enabled: !!user && user.role !== "master",
     refetchInterval: 30000,
   });
 }
