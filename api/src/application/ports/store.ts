@@ -23,6 +23,6 @@ export interface Store {
     name: K,
     filter: Partial<Entities[K]>,
   ): Promise<void>;
-  nextTicket(municipalityId: string): Promise<number>;
+  nextTicket(municipalityId: string, issuedOn: string): Promise<number>;
   transaction<T>(operation: (store: Store) => Promise<T>): Promise<T>;
 }

@@ -257,6 +257,12 @@ before(async () => {
   await postgres.exec(await readFile(
     fileURLToPath(new URL("../drizzle/0007_service_room.sql", import.meta.url)), "utf8",
   ));
+  await postgres.exec(await readFile(
+    fileURLToPath(new URL("../drizzle/0008_coordinator_role.sql", import.meta.url)), "utf8",
+  ));
+  await postgres.exec(await readFile(
+    fileURLToPath(new URL("../drizzle/0009_specialty_catalog.sql", import.meta.url)), "utf8",
+  ));
   const id = uuid();
   await store.insert("users", {
     id,

@@ -15,7 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
-export const roles = pgEnum("user_role", ["master", "admin", "attendant", "receptionist"]);
+export const roles = pgEnum("user_role", ["master", "admin", "attendant", "receptionist", "coordinator"]);
 export const states = pgEnum("appointment_status", [
   "waiting",
   "called",
@@ -39,6 +39,7 @@ export const municipalities = pgTable("municipalities", {
   state: text().notNull(),
   active: boolean().notNull().default(true),
   ticketCounter: integer().notNull().default(0),
+  ticketCounterDate: date("ticket_counter_date", { mode: "string" }),
   ibgeCode: text("ibge_code").unique(),
   accessStartsOn: date("access_starts_on", { mode: "string" }),
   accessEndsOn: date("access_ends_on", { mode: "string" }),
@@ -48,15 +49,16 @@ export const invitations = pgTable("invitations", {
   unitId: uuid("unit_id").references(() => units.id),
   id: uuid().primaryKey(),
   tokenHash: text("token_hash").notNull().unique(),
+  tokenCiphertext: text("token_ciphertext"),
   email: text().notNull(),
-  role: roles().$type<"admin" | "attendant" | "receptionist">().notNull(),
+  role: roles().$type<"admin" | "attendant" | "receptionist" | "coordinator">().notNull(),
   adminId: uuid("admin_id").references(() => users.id),
   createdBy: uuid("created_by").notNull().references(() => users.id),
   createdAt: time("created_at").notNull(),
   expiresAt: time("expires_at").notNull(),
   usedAt: time("used_at"),
   revokedAt: time("revoked_at"),
-}, (t) => [check("invitation_role", sql`${t.role}::text IN ('admin', 'attendant', 'receptionist')`)]);
+}, (t) => [check("invitation_role", sql`${t.role}::text IN ('admin', 'attendant', 'receptionist', 'coordinator')`)]);
 export const users = pgTable(
   "users",
   {
@@ -65,7 +67,11 @@ export const users = pgTable(
     name: text().notNull(),
     email: text().notNull(),
     passwordHash: text("password_hash").notNull(),
+    deletedAt: time("deleted_at"),
     role: roles().notNull(),
+    specialty: text(),
+    specialtyId: uuid("specialty_id"),
+    room: text(),
     municipalityId: uuid("municipality_id").references(() => municipalities.id),
     adminId: uuid("admin_id"),
     active: boolean().notNull().default(true),
@@ -73,6 +79,7 @@ export const users = pgTable(
   (t) => [
     uniqueIndex("users_email_unique").on(t.email),
     foreignKey({ columns: [t.unitId, t.municipalityId], foreignColumns: [units.id, units.municipalityId] }),
+    foreignKey({ name: "users_specialty_id_unit_id_municipality_id_fk", columns: [t.specialtyId, t.unitId, t.municipalityId], foreignColumns: [specialties.id, specialties.unitId, specialties.municipalityId] }),
     unique("users_id_municipality").on(t.id, t.municipalityId),
     foreignKey({
       columns: [t.adminId, t.municipalityId],
@@ -80,7 +87,7 @@ export const users = pgTable(
     }),
     check(
       "role_scope",
-      sql`(${t.role} = 'master' AND ${t.municipalityId} IS NULL AND ${t.adminId} IS NULL) OR (${t.role} = 'admin' AND ${t.municipalityId} IS NOT NULL AND ${t.adminId} IS NULL) OR (${t.role}::text IN ('attendant', 'receptionist') AND ${t.municipalityId} IS NOT NULL AND ${t.adminId} IS NOT NULL) OR (${t.role} = 'attendant' AND ${t.active} = false AND ${t.municipalityId} IS NULL AND ${t.adminId} IS NULL)`,
+      sql`(${t.role} = 'master' AND ${t.municipalityId} IS NULL AND ${t.adminId} IS NULL) OR (${t.role} = 'admin' AND ${t.municipalityId} IS NOT NULL AND ${t.adminId} IS NULL) OR (${t.role}::text IN ('attendant', 'receptionist') AND ${t.municipalityId} IS NOT NULL AND ${t.adminId} IS NOT NULL) OR (${t.role}::text = 'coordinator' AND ${t.municipalityId} IS NOT NULL AND ${t.adminId} IS NOT NULL AND ${t.unitId} IS NOT NULL) OR (${t.role} = 'attendant' AND ${t.active} = false AND ${t.municipalityId} IS NULL AND ${t.adminId} IS NULL)`,
     ),
   ],
 );
@@ -94,10 +101,23 @@ export const units = pgTable(
       .references(() => municipalities.id),
     name: text().notNull(),
     address: text().notNull().default(""),
+    priorityGroups: text("priority_groups").array().notNull().default([]),
     active: boolean().notNull().default(true),
   },
   (t) => [unique("units_scope").on(t.id, t.municipalityId)],
 );
+export const specialties = pgTable("specialties", {
+  id: uuid().primaryKey(),
+  municipalityId: uuid("municipality_id").notNull(),
+  unitId: uuid("unit_id").notNull(),
+  name: text().notNull(),
+  rooms: text("rooms").array().notNull().default([]),
+  active: boolean().notNull().default(true),
+}, (t) => [
+  foreignKey({ name: "specialties_unit_municipality_fk", columns: [t.unitId, t.municipalityId], foreignColumns: [units.id, units.municipalityId] }),
+  unique("specialties_scope").on(t.id, t.unitId, t.municipalityId),
+  uniqueIndex("specialty_unit_name_unique").on(t.unitId, t.name),
+]);
 export const services = pgTable(
   "services",
   {
@@ -105,6 +125,7 @@ export const services = pgTable(
     municipalityId: uuid("municipality_id").notNull(),
     unitId: uuid("unit_id").notNull(),
     name: text().notNull(),
+    specialtyId: uuid("specialty_id"),
     room: text(),
     active: boolean().notNull().default(true),
   },
@@ -113,6 +134,7 @@ export const services = pgTable(
       columns: [t.unitId, t.municipalityId],
       foreignColumns: [units.id, units.municipalityId],
     }),
+    foreignKey({ name: "services_specialty_id_unit_id_municipality_id_fk", columns: [t.specialtyId, t.unitId, t.municipalityId], foreignColumns: [specialties.id, specialties.unitId, specialties.municipalityId] }),
     unique("services_scope").on(t.id, t.unitId, t.municipalityId),
     unique("services_municipality").on(t.id, t.municipalityId),
   ],
@@ -161,10 +183,13 @@ export const appointments = pgTable(
     demand: text().notNull(),
     description: text().notNull(),
     unitId: uuid("unit_id").notNull(),
-    serviceId: uuid("service_id").notNull(),
+    serviceId: uuid("service_id"),
+    specialtyId: uuid("specialty_id").references(() => specialties.id),
+    specialistId: uuid("specialist_id").references(() => users.id),
     room: text(),
     status: states().notNull().default("waiting"),
     priority: priorities().notNull().default("standard"),
+    priorityGroup: text("priority_group"),
     assignedTo: uuid("assigned_to"),
     createdBy: uuid("created_by").notNull(),
     outcome: outcomes(),
@@ -187,6 +212,7 @@ export const appointments = pgTable(
       t.serviceId,
       t.status,
     ),
+    index("appointments_specialist_queue_index").on(t.specialistId, t.status),
     index("appointments_case_index").on(t.caseId),
   ],
 );
@@ -196,7 +222,8 @@ export const referrals = pgTable(
     id: uuid().primaryKey(),
     municipalityId: uuid("municipality_id").notNull(),
     appointmentId: uuid("appointment_id").notNull(),
-    destinationServiceId: uuid("destination_service_id").notNull(),
+    destinationServiceId: uuid("destination_service_id"),
+    destinationSpecialtyId: uuid("destination_specialty_id").references(() => specialties.id),
     reason: text().notNull(),
     status: text().$type<"pending" | "accepted">().notNull().default("pending"),
     acceptedBy: uuid("accepted_by").references(() => users.id),
@@ -216,6 +243,7 @@ export const referrals = pgTable(
       columns: [t.destinationServiceId, t.municipalityId],
       foreignColumns: [services.id, services.municipalityId],
     }),
+    check("referral_destination_required", sql`${t.destinationServiceId} IS NOT NULL OR ${t.destinationSpecialtyId} IS NOT NULL`),
     check("referral_status", sql`${t.status} IN ('pending', 'accepted')`),
   ],
 );
@@ -262,7 +290,9 @@ export const queueCalls = pgTable("queue_calls", {
   id: uuid().primaryKey(),
   appointmentId: uuid("appointment_id").notNull().references(() => appointments.id),
   unitId: uuid("unit_id").notNull().references(() => units.id),
-  serviceId: uuid("service_id").notNull().references(() => services.id),
+  serviceId: uuid("service_id").references(() => services.id),
+  specialtyId: uuid("specialty_id").references(() => specialties.id),
+  specialistId: uuid("specialist_id").references(() => users.id),
   ticket: integer().notNull(),
   destination: text().notNull(),
   calledBy: uuid("called_by").notNull().references(() => users.id),

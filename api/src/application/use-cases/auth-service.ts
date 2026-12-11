@@ -1,5 +1,5 @@
 import { v4 as uuid } from "uuid";
-import { loginSchema, registrationSchema, isMunicipalStaff } from "@vigia/contracts";
+import { loginSchema, registrationSchema, isMunicipalStaff, profileSchema, changePasswordSchema, deleteAccountSchema, type PublicUser } from "@vigia/contracts";
 import type { Store } from "../ports/store.js";
 import type { Passwords, Tokens, Realtime } from "../ports/security.js";
 import { AccessPolicy } from "./access-policy.js";
@@ -7,6 +7,8 @@ import { invariant } from "../../domain/errors.js";
 import type { Localities } from "../ports/localities.js";
 import { InvitationService } from "./invitation-service.js";
 import { resolveMunicipality, validateLocation } from "./municipality-resolver.js";
+
+import { deleteUserAccounts } from "./user-lifecycle.js";
 
 export class AuthService {
   constructor(
@@ -16,6 +18,51 @@ export class AuthService {
     private realtime: Realtime,
     private localities: Localities,
   ) {}
+  async deleteAccount(actor: PublicUser, sessionId: string, input: unknown) {
+    const data = deleteAccountSchema.parse(input);
+    const deleted = await this.store.transaction(async (tx) => {
+      const current = await tx.get("users", actor.id, true);
+      const session = await tx.get("sessions", sessionId);
+      invariant(current?.active && !current.deletedAt && session?.userId === actor.id && Date.parse(session.expiresAt) > Date.now(), 401, "Entre novamente para excluir sua conta.");
+      invariant(await this.passwords.verify(current.passwordHash, data.currentPassword), 400, "A senha atual está incorreta.");
+      return deleteUserAccounts(tx, current);
+    });
+    this.realtime.revoke(deleted);
+    const managers = (await this.store.find("users", { active: true })).filter((item) => item.role === "master" || (actor.municipalityId && item.municipalityId === actor.municipalityId));
+    this.realtime.changed(managers.map((item) => item.id));
+  }
+  async updateProfile(actor: PublicUser, sessionId: string, input: unknown) {
+    const data = profileSchema.parse(input);
+    const revoked = await this.store.transaction(async (tx) => {
+      const current = await tx.get("users", actor.id, true);
+      const session = await tx.get("sessions", sessionId);
+      invariant(current?.active && session?.userId === actor.id && Date.parse(session.expiresAt) > Date.now(), 401, "Entre novamente para atualizar sua conta.");
+      const emailChanged = data.email !== current.email;
+      if (emailChanged) invariant(data.currentPassword && await this.passwords.verify(current.passwordHash, data.currentPassword), 400, "Informe a senha atual para alterar o e-mail.");
+      invariant(!(await tx.find("users", { email: data.email })).some((item) => item.id !== actor.id), 409, "Este e-mail já está em uso.");
+      await tx.update("users", actor.id, { name: `${data.firstName} ${data.lastName}`, email: data.email });
+      const sessions = emailChanged ? (await tx.find("sessions", { userId: actor.id })).filter((item) => item.id !== sessionId) : [];
+      for (const item of sessions) await tx.remove("sessions", { id: item.id });
+      return sessions;
+    });
+    for (const session of revoked) this.realtime.endSession?.(session.id);
+    this.realtime.changed([actor.id]);
+    return new AccessPolicy(this.store).principal(actor.id);
+  }
+  async changePassword(actor: PublicUser, sessionId: string, input: unknown) {
+    const data = changePasswordSchema.parse(input);
+    const revoked = await this.store.transaction(async (tx) => {
+      const current = await tx.get("users", actor.id, true);
+      const session = await tx.get("sessions", sessionId);
+      invariant(current?.active && session?.userId === actor.id && Date.parse(session.expiresAt) > Date.now(), 401, "Entre novamente para alterar sua senha.");
+      invariant(await this.passwords.verify(current.passwordHash, data.currentPassword), 400, "A senha atual está incorreta.");
+      await tx.update("users", actor.id, { passwordHash: await this.passwords.hash(data.newPassword) });
+      const sessions = (await tx.find("sessions", { userId: actor.id })).filter((item) => item.id !== sessionId);
+      for (const item of sessions) await tx.remove("sessions", { id: item.id });
+      return sessions;
+    });
+    for (const session of revoked) this.realtime.endSession?.(session.id);
+  }
   async register(input: unknown) {
     const data = registrationSchema.parse(input);
     const invitations = new InvitationService(this.store);
@@ -34,13 +81,13 @@ export class AuthService {
         invariant(admin?.active && admin.role === "admin" && admin.municipalityId === municipality.id,
           400, "Selecione o município do administrador responsável pelo convite.");
       }
-      if (current.role === "receptionist") {
+      if (isMunicipalStaff(current.role)) {
         const unit = current.unitId ? await tx.get("units", current.unitId) : undefined;
         invariant(unit?.active && unit.municipalityId === municipality.id, 400, "O convite precisa de uma unidade ativa neste município. Solicite um novo convite.");
       }
       await tx.insert("users", {
         // The unit is fixed by the invitation, never selected by the invitee.
-        unitId: current.role === "receptionist" ? current.unitId : null,
+        unitId: isMunicipalStaff(current.role) ? current.unitId : null,
         id: uuid(), name: data.name, email: data.email, passwordHash,
         role: current.role, active: true, municipalityId: municipality.id, adminId: current.adminId,
       });

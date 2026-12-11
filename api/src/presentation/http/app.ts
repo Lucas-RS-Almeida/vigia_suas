@@ -55,7 +55,7 @@ export async function createApp(
     localities,
   );
   const directory = new DirectoryService(store, passwords, gateway, localities);
-  const invitations = new InvitationService(store);
+  const invitations = new InvitationService(store, env.JWT_SECRET);
   const care = new CareService(store, gateway);
   const queue = new QueueService(store, gateway);
   const reports = new ReportService(store, care);
@@ -191,13 +191,27 @@ export async function createApp(
   await app.register(
     async (protectedApp) => {
       protectedApp.addHook("preHandler", authenticated);
+      protectedApp.post("/auth/delete-account", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (request, reply) => {
+        await auth.deleteAccount(request.actor, request.sessionId, request.body);
+        reply.header("Set-Cookie", serialize("vigia_session", "", { ...cookieOptions, path: "/", maxAge: 0 }));
+        return { ok: true };
+      });
+      protectedApp.patch("/auth/profile", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request) => ({ user: await auth.updateProfile(request.actor, request.sessionId, request.body) }));
+      protectedApp.patch("/auth/password", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request) => {
+        await auth.changePassword(request.actor, request.sessionId, request.body);
+        return { ok: true };
+      });
       protectedApp.post("/units/:id/waiting-link", (request) => queue.link(request.actor, idOf(request)));
       protectedApp.post("/units/:id/waiting-link/rotate", (request) => queue.link(request.actor, idOf(request), true));
       protectedApp.post("/appointments/:id/call", (request) => queue.call(request.actor, idOf(request), request.body));
       protectedApp.post("/appointments/:id/no-show", (request) => queue.noShow(request.actor, idOf(request), request.body));
       protectedApp.post("/services/:id/call-next", (request) => queue.callNext(request.actor, idOf(request), request.body));
+      protectedApp.post("/queue/call-next", (request) => queue.callNextForSpecialist(request.actor, request.body));
       protectedApp.get("/queue/calls", (request) => queue.callHistory(request.actor));
+      protectedApp.get("/units/:id/specialists", (request) => care.specialists(request.actor, idOf(request)));
       protectedApp.get("/invitations", (request) => invitations.list(request.actor));
+      protectedApp.get("/invitations/:id/link", (request) => invitations.link(request.actor, idOf(request)));
+      protectedApp.post("/invitations/:id/renew-link", (request) => invitations.renewLink(request.actor, idOf(request)));
       protectedApp.post("/invitations", async (request, reply) =>
         reply.code(201).send(await invitations.create(request.actor, request.body)));
       protectedApp.post("/invitations/:id/revoke", (request) => invitations.revoke(request.actor, idOf(request)));
@@ -205,6 +219,10 @@ export async function createApp(
         directory.catalog(request.actor),
       );
       protectedApp.get("/users", (request) => directory.users(request.actor));
+      protectedApp.post("/users/:id/access", (request) => {
+        const { action } = z.object({ action: z.enum(["delete", "block", "unblock"]), confirmed: z.literal(true) }).strict().parse(request.body);
+        return directory.manageUser(request.actor, idOf(request), action);
+      });
       protectedApp.post("/users", (request, reply) =>
         directory
           .saveUser(request.actor, request.body)
@@ -231,7 +249,14 @@ export async function createApp(
       protectedApp.put("/services/:id", (request) =>
         directory.saveService(request.actor, request.body, idOf(request)),
       );
+      protectedApp.post("/specialties", (request, reply) =>
+        directory.saveSpecialty(request.actor, request.body).then((item) => reply.code(201).send(item)),
+      );
+      protectedApp.put("/specialties/:id", (request) =>
+        directory.saveSpecialty(request.actor, request.body, idOf(request)),
+      );
       protectedApp.get("/appointments", (request) => care.list(request.actor));
+      protectedApp.delete("/appointments/:id", (request) => care.delete(request.actor, idOf(request)));
       protectedApp.post("/appointments", async (request, reply) =>
         reply.code(201).send(await care.create(request.actor, request.body)),
       );
@@ -256,6 +281,7 @@ export async function createApp(
       protectedApp.get("/notifications", (request) =>
         care.notifications(request.actor),
       );
+      protectedApp.patch("/notifications/read-all", (request) => care.readAllNotifications(request.actor));
       protectedApp.patch("/notifications/:id/read", async (request) => {
         await care.readNotification(request.actor, idOf(request));
         return { ok: true };

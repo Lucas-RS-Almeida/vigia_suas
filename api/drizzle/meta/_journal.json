@@ -57,6 +57,69 @@
       "when": 1796389200000,
       "tag": "0007_service_room",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796648400000,
+      "tag": "0008_coordinator_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796648401000,
+      "tag": "0009_specialty_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796648402000,
+      "tag": "0010_specialty_multiple_rooms",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796648403000,
+      "tag": "0011_shared_specialty_queue",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796648404000,
+      "tag": "0012_referrals_by_specialty",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796648405000,
+      "tag": "0013_daily_ticket_numbers",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796810400000,
+      "tag": "0014_account_deletion",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796983200000,
+      "tag": "0015_unit_priority_groups",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796983201000,
+      "tag": "0016_recover_invitation_links",
+      "breakpoints": true
     }
   ]
 }

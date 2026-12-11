@@ -2,6 +2,7 @@ import type {
   Municipality,
   Unit,
   Service,
+  Specialty,
   PublicUser,
   Appointment,
   Referral,
@@ -13,6 +14,7 @@ import type {
 
 export interface User extends Omit<PublicUser, "assignments"> {
   passwordHash: string;
+  deletedAt?: string | null;
 }
 export interface UserAssignment {
   id: string;
@@ -27,11 +29,12 @@ export interface Session {
   createdAt: string;
 }
 export interface Entities {
-  invitations: Invitation & { tokenHash: string };
+  invitations: Invitation & { tokenHash: string; tokenCiphertext?: string | null };
   municipalities: Municipality;
   units: Unit & { waitingKey?: string | null };
   queueCalls: QueueCall;
   services: Service;
+  specialties: Specialty;
   users: User;
   assignments: UserAssignment;
   sessions: Session;

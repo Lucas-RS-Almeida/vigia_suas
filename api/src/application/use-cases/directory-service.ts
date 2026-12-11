@@ -3,6 +3,7 @@ import {
   municipalitySchema,
   unitSchema,
   serviceSchema,
+  specialtySchema,
   userSchema,
   isMunicipalStaff,
   type PublicUser,
@@ -13,6 +14,7 @@ import { AccessPolicy } from "./access-policy.js";
 import { invariant } from "../../domain/errors.js";
 import type { Localities } from "../ports/localities.js";
 import { resolveMunicipality, validateLocation } from "./municipality-resolver.js";
+import { changeUserAccess, deleteUserAccounts } from "./user-lifecycle.js";
 
 export class DirectoryService {
   constructor(
@@ -21,6 +23,20 @@ export class DirectoryService {
     private realtime: Realtime,
     private localities: Localities,
   ) {}
+  async manageUser(actor: PublicUser, id: string, action: "delete" | "block" | "unblock") {
+    new AccessPolicy(this.store).master(actor);
+    invariant(actor.id !== id, 400, "Gerencie sua própria conta em Minha conta.");
+    const affected = await this.store.transaction(async (tx) => {
+      const current = await tx.get("users", actor.id, true);
+      invariant(current?.active && !current.deletedAt && current.role === "master", 403, "Acesso exclusivo ao master ativo.");
+      const target = await tx.get("users", id, true);
+      invariant(target && !target.deletedAt, 404, "Usuário não encontrado.");
+      return action === "delete" ? deleteUserAccounts(tx, target) : changeUserAccess(tx, target, action === "unblock");
+    });
+    this.realtime.revoke(affected);
+    this.realtime.changed((await this.store.find("users", { active: true })).map((user) => user.id));
+    return { affected: affected.length };
+  }
   async catalog(actor: PublicUser) {
     const filter =
       actor.role === "master" ? {} : { municipalityId: actor.municipalityId! };
@@ -29,9 +45,10 @@ export class DirectoryService {
       municipalities: allMunicipalities.filter(
         (m) => actor.role === "master" || m.id === actor.municipalityId,
       ),
-      units: (await this.store.find("units", filter)).filter((u) => actor.role !== "receptionist" || u.id === actor.unitId)
+      units: (await this.store.find("units", filter)).filter((u) => !["receptionist", "coordinator"].includes(actor.role) || u.id === actor.unitId)
         .map(({ waitingKey: _, ...unit }) => unit),
-      services: (await this.store.find("services", filter)).filter((s) => actor.role !== "receptionist" || s.unitId === actor.unitId),
+      services: (await this.store.find("services", filter)).filter((s) => !["receptionist", "coordinator"].includes(actor.role) || s.unitId === actor.unitId),
+      specialties: (await this.store.find("specialties", filter)).filter((s) => !["receptionist", "coordinator"].includes(actor.role) || s.unitId === actor.unitId),
     };
   }
   async users(actor: PublicUser) {
@@ -42,11 +59,12 @@ export class DirectoryService {
         : { municipalityId: actor.municipalityId!, adminId: actor.id };
     const users = await this.store.find("users", filter);
     return Promise.all(
-      users.map(async ({ passwordHash: _, ...u }) => ({
+      users.filter((u) => !u.deletedAt).map(async ({ passwordHash: _, deletedAt: __, ...u }) => ({
         ...u,
-        assignments: (
-          await this.store.find("assignments", { userId: u.id })
-        ).map(({ unitId, serviceId }) => ({ unitId, serviceId })),
+        assignments: (u.specialtyId
+          ? (await this.store.find("services", { specialtyId: u.specialtyId })).map((service) => ({ unitId: service.unitId, serviceId: service.id }))
+          : await this.store.find("assignments", { userId: u.id }))
+          .map(({ unitId, serviceId }) => ({ unitId, serviceId })),
       })),
     );
   }
@@ -76,6 +94,7 @@ export class DirectoryService {
   async saveUnit(actor: PublicUser, input: unknown, id?: string) {
     const policy = new AccessPolicy(this.store);
     policy.manager(actor);
+    invariant(actor.role === "admin", 403, "Somente o administrador municipal pode gerenciar unidades.");
     const data = unitSchema.parse(input);
     return this.store.transaction(async (tx) => {
       const previous = id ? await tx.get("units", id, true) : undefined;
@@ -93,6 +112,7 @@ export class DirectoryService {
       const values = {
         name: data.name,
         address: data.address,
+        priorityGroups: data.priorityGroups,
         active: data.active,
         municipalityId,
       };
@@ -104,6 +124,7 @@ export class DirectoryService {
   async saveService(actor: PublicUser, input: unknown, id?: string) {
     const policy = new AccessPolicy(this.store);
     policy.manager(actor);
+    invariant(actor.role === "admin", 403, "Somente o administrador municipal pode gerenciar serviços.");
     const data = serviceSchema.parse(input);
     return this.store.transaction(async (tx) => {
       const unit = await tx.get("units", data.unitId);
@@ -123,6 +144,42 @@ export class DirectoryService {
         : tx.insert("services", { ...values, id: uuid() });
     });
   }
+  async saveSpecialty(actor: PublicUser, input: unknown, id?: string) {
+    const policy = new AccessPolicy(this.store);
+    policy.manager(actor);
+    invariant(actor.role === "admin", 403, "Somente o administrador municipal pode gerenciar especialidades.");
+    const data = specialtySchema.parse(input);
+    const uniqueNames = new Set(data.services.map((service) => service.name.toLocaleLowerCase("pt-BR")));
+    invariant(uniqueNames.size === data.services.length, 400, "Não repita o nome de um serviço nesta especialidade.");
+    return this.store.transaction(async (tx) => {
+      const unit = await tx.get("units", data.unitId);
+      invariant(unit?.active, 400, "Selecione uma unidade ativa.");
+      policy.municipality(actor, unit.municipalityId);
+      const previous = id ? await tx.get("specialties", id, true) : undefined;
+      if (id) invariant(previous, 404, "Especialidade não encontrada.");
+      if (previous) invariant(previous.unitId === unit.id, 400, "A especialidade permanece vinculada à unidade de criação.");
+      const duplicate = (await tx.find("specialties", { unitId: unit.id, name: data.name })).find((item) => item.id !== id);
+      invariant(!duplicate, 409, "Já existe uma especialidade com este nome nesta unidade.");
+      const specialty = previous
+        ? await tx.update("specialties", previous.id, { name: data.name, rooms: data.rooms, active: data.active })
+        : await tx.insert("specialties", { id: uuid(), municipalityId: unit.municipalityId, unitId: unit.id, name: data.name, rooms: data.rooms, active: data.active });
+      const linkedAttendants = await tx.find("users", { specialtyId: specialty.id });
+      invariant(linkedAttendants.every((attendant) => !attendant.room || data.rooms.includes(attendant.room)), 409, "Uma ou mais salas estão vinculadas a atendentes. Altere o vínculo desses atendentes antes de remover a sala.");
+      const existingServices = await tx.find("services", { specialtyId: specialty.id });
+      const retained = new Set(data.services.flatMap((service) => service.id ? [service.id] : []));
+      for (const old of existingServices) if (!retained.has(old.id)) await tx.update("services", old.id, { active: false });
+      for (const entry of data.services) {
+        if (entry.id) {
+          const service = existingServices.find((item) => item.id === entry.id);
+          invariant(service, 400, "Um dos serviços não pertence a esta especialidade.");
+          await tx.update("services", service.id, { name: entry.name, active: entry.active, room: null });
+        } else {
+          await tx.insert("services", { id: uuid(), municipalityId: unit.municipalityId, unitId: unit.id, specialtyId: specialty.id, name: entry.name, room: null, active: entry.active });
+        }
+      }
+      return { ...specialty, services: await tx.find("services", { specialtyId: specialty.id }) };
+    });
+  }
   async saveUser(actor: PublicUser, input: unknown, id?: string) {
     const policy = new AccessPolicy(this.store);
     policy.manager(actor);
@@ -133,18 +190,19 @@ export class DirectoryService {
       ? await this.passwords.hash(data.password)
       : undefined;
     const saved = await this.store.transaction(async (tx) => {
-      await tx.get("users", actor.id, true);
+      const currentActor = await tx.get("users", actor.id, true);
+      invariant(currentActor?.active && !currentActor.deletedAt, 401, "Sua conta não está mais disponível.");
       const previous = id
         ? await tx.get("users", id, id !== actor.id)
         : undefined;
-      if (id) invariant(previous, 404, "Usuário não encontrado.");
+      if (id) invariant(previous && !previous.deletedAt, 404, "Usuário não encontrado.");
       if (actor.role === "admin") {
         invariant(
           isMunicipalStaff(data.role) &&
             (!previous ||
               (isMunicipalStaff(previous.role) && previous.adminId === actor.id)),
           403,
-          "Você pode gerenciar atendentes e recepcionistas vinculados a você.",
+          "Você pode gerenciar os usuários municipais vinculados a você.",
         );
       }
       const selectedMunicipality = location ? await resolveMunicipality(tx, location) : null;
@@ -196,15 +254,22 @@ export class DirectoryService {
           "Selecione um admin ativo do município.",
         );
         invariant(
-          data.role === "receptionist" || data.assignments.length,
+          data.role === "receptionist" || data.role === "coordinator" || !!data.specialtyId || !!previous?.specialtyId,
           400,
-          "Vincule ao menos uma unidade e serviço.",
+          "Vincule o atendente a uma especialidade.",
         );
       }
       const duplicate = (await tx.find("users", { email: data.email }))[0];
-      if (data.role === "receptionist") {
+      if (data.role === "attendant" || data.role === "receptionist" || data.role === "coordinator") {
         const unit = data.unitId ? await tx.get("units", data.unitId) : undefined;
-        invariant(unit?.active && unit.municipalityId === municipalityId, 400, "Selecione uma unidade ativa do município para a recepção.");
+        invariant(unit?.active && unit.municipalityId === municipalityId, 400, "Selecione uma unidade ativa do município.");
+      }
+      const selectedSpecialtyId = data.role === "attendant" ? data.specialtyId ?? previous?.specialtyId ?? null : null;
+      const selectedRoom = data.role === "attendant" ? (data.room !== undefined ? data.room : previous?.room ?? null) : null;
+      if (selectedSpecialtyId) {
+        const specialty = await tx.get("specialties", selectedSpecialtyId);
+        invariant(specialty && specialty.unitId === data.unitId && specialty.municipalityId === municipalityId && (specialty.active || previous?.specialtyId === specialty.id), 400, "Selecione uma especialidade ativa da unidade do atendente.");
+        invariant(selectedRoom && specialty.rooms.includes(selectedRoom), 400, "Selecione uma sala cadastrada nesta especialidade.");
       }
       invariant(
         !duplicate || duplicate.id === id,
@@ -222,6 +287,7 @@ export class DirectoryService {
         invariant(
           service &&
             unit &&
+            unit.id === data.unitId &&
             service.unitId === unit.id &&
             service.municipalityId === municipalityId &&
             ((service.active && unit.active) ||
@@ -238,10 +304,12 @@ export class DirectoryService {
         "Informe uma senha com ao menos 10 caracteres.",
       );
       const values = {
-        unitId: data.role === "receptionist" ? data.unitId! : null,
         name: data.name,
         email: data.email,
         role: data.role,
+        specialtyId: selectedSpecialtyId,
+        room: selectedRoom,
+        unitId: isMunicipalStaff(data.role) ? data.unitId! : null,
         municipalityId,
         adminId,
         active: data.active,
@@ -258,7 +326,7 @@ export class DirectoryService {
           });
       await tx.remove("assignments", { userId: user.id });
       const uniqueServices = new Set<string>();
-      for (const assignment of data.role === "attendant"
+      for (const assignment of data.role === "attendant" && !selectedSpecialtyId
         ? data.assignments
         : []) {
         if (uniqueServices.has(assignment.serviceId)) continue;
@@ -269,15 +337,21 @@ export class DirectoryService {
           userId: user.id,
         });
       }
-      if (previous) await tx.remove("sessions", { userId: user.id });
+      if (previous && previous.active !== data.active) await changeUserAccess(tx, user, data.active);
+      else if (previous) await tx.remove("sessions", { userId: user.id });
       const { passwordHash: _, ...safe } = user;
+      const assignments = user.specialtyId
+        ? (await tx.find("services", { specialtyId: user.specialtyId })).map((service) => ({ unitId: service.unitId, serviceId: service.id }))
+        : data.assignments;
       return {
         ...safe,
-        assignments: data.role === "attendant" ? data.assignments : [],
+        assignments: data.role === "attendant" ? assignments : [],
       };
     });
     if (id) {
-      const dependants = await this.store.find("users", { adminId: id });
+      const dependants = saved.role === "admin"
+        ? await this.store.find("users", { municipalityId: saved.municipalityId! })
+        : await this.store.find("users", { adminId: id });
       this.realtime.revoke([id, ...dependants.map((u) => u.id)]);
     }
     return saved;

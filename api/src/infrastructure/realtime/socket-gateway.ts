@@ -7,10 +7,17 @@ import type { Realtime } from "../../application/ports/security.js";
 export class SocketGateway implements Realtime {
   private io?: Server;
   attach(server: HttpServer, auth: AuthService, origin: string, waiting?: { boardUnit(key: string): Promise<{ unit: { id: string } }> }) {
+    const allowedOrigins = new Set([origin]);
+    const configuredOrigin = new URL(origin);
+    if (["localhost", "127.0.0.1", "[::1]"].includes(configuredOrigin.hostname)) {
+      const port = configuredOrigin.port ? `:${configuredOrigin.port}` : "";
+      for (const host of ["localhost", "127.0.0.1", "[::1]"])
+        allowedOrigins.add(`${configuredOrigin.protocol}//${host}${port}`);
+    }
     this.io = new Server(server, {
-      cors: { origin, credentials: true },
+      cors: { origin: [...allowedOrigins], credentials: true },
       allowRequest: (request, callback) =>
-        callback(null, request.headers.origin === origin),
+        callback(null, !!request.headers.origin && allowedOrigins.has(request.headers.origin)),
     });
     this.io.use(async (socket, next) => {
       try {

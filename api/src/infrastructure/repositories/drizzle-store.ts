@@ -20,6 +20,7 @@ const tables = {
   municipalities: schema.municipalities,
   units: schema.units,
   services: schema.services,
+  specialties: schema.specialties,
   users: schema.users,
   assignments: schema.assignments,
   sessions: schema.sessions,
@@ -43,6 +44,7 @@ export class DrizzleStore implements Store {
       "usedAt",
       "revokedAt",
       "calledAt",
+      "deletedAt",
     ]) {
       const value = entity[field];
       if (typeof value === "string")
@@ -116,10 +118,13 @@ export class DrizzleStore implements Store {
       throw new Error("Exclusão requer um filtro.");
     await this.db.delete(tables[name]).where(this.where(name, filter));
   }
-  async nextTicket(municipalityId: string) {
+  async nextTicket(municipalityId: string, issuedOn: string) {
     const rows = await this.db
       .update(schema.municipalities)
-      .set({ ticketCounter: sql`${schema.municipalities.ticketCounter} + 1` })
+      .set({
+        ticketCounter: sql`CASE WHEN ${schema.municipalities.ticketCounterDate} IS DISTINCT FROM ${issuedOn}::date THEN 1 ELSE ${schema.municipalities.ticketCounter} + 1 END`,
+        ticketCounterDate: issuedOn,
+      })
       .where(eq(schema.municipalities.id, municipalityId))
       .returning({ ticket: schema.municipalities.ticketCounter });
     if (!rows[0]) throw new Error("Município inexistente.");

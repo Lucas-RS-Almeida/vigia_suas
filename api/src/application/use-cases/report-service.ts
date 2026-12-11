@@ -7,6 +7,7 @@ import {
 } from "@vigia/contracts";
 import type { Store } from "../ports/store.js";
 import { CareService } from "./care-service.js";
+import { invariant } from "../../domain/errors.js";
 
 export class ReportService {
   constructor(
@@ -15,6 +16,8 @@ export class ReportService {
   ) {}
   async generate(actor: PublicUser, input: unknown): Promise<Report> {
     const filters = periodSchema.parse(input);
+    if (filters.municipalityId && actor.role !== "master")
+      invariant(filters.municipalityId === actor.municipalityId, 403, "Relatório fora do seu município.");
     const from = filters.from
       ? Date.parse(filters.from + "T00:00:00-03:00")
       : -Infinity;
@@ -25,6 +28,7 @@ export class ReportService {
       (a) =>
         Date.parse(a.createdAt) >= from &&
         Date.parse(a.createdAt) <= to &&
+        (!filters.municipalityId || a.municipalityId === filters.municipalityId) &&
         (!filters.unitId || a.unitId === filters.unitId) &&
         (!filters.serviceId || a.serviceId === filters.serviceId),
     );
@@ -37,10 +41,9 @@ export class ReportService {
           : { municipalityId: actor.municipalityId! },
       )
     ).filter((r) => ids.has(r.appointmentId));
-    const units = await this.store.find(
-      "units",
-      actor.role === "master" ? {} : { municipalityId: actor.municipalityId! },
-    );
+    const units = actor.role === "coordinator"
+      ? (actor.unitId ? [await this.store.get("units", actor.unitId)].filter((unit) => unit !== undefined) : [])
+      : await this.store.find("units", actor.role === "master" ? (filters.municipalityId ? { municipalityId: filters.municipalityId } : {}) : { municipalityId: actor.municipalityId! });
     const demands = new Map<string, number>();
     for (const item of appointments)
       demands.set(item.demand, (demands.get(item.demand) ?? 0) + 1);

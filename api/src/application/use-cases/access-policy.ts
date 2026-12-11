@@ -32,12 +32,21 @@ export class AccessPolicy {
       invariant(unit?.active && unit.municipalityId === user.municipalityId, 403,
         "A recepção precisa estar vinculada a uma unidade ativa. Procure o administrador.");
     }
+    if (user.role === "coordinator") {
+      const unit = user.unitId ? await this.store.get("units", user.unitId) : undefined;
+      invariant(unit?.active && unit.municipalityId === user.municipalityId, 403,
+        "O coordenador precisa estar vinculado a uma unidade ativa.");
+    }
     const { passwordHash: _, ...safe } = user;
-    const assignments = await this.store.find("assignments", {
-      userId: user.id,
-    });
+    const legacyAssignments = await this.store.find("assignments", { userId: user.id });
+    const specialty = user.specialtyId ? await this.store.get("specialties", user.specialtyId) : undefined;
+    const assignments = user.specialtyId
+      ? (await this.store.find("services", { specialtyId: user.specialtyId })).map((service) => ({ unitId: service.unitId, serviceId: service.id }))
+      : legacyAssignments;
     return {
       ...safe,
+      specialty: specialty?.name ?? user.specialty ?? null,
+      room: user.room ?? specialty?.rooms[0] ?? null,
       assignments: assignments.map(({ unitId, serviceId }) => ({
         unitId,
         serviceId,
@@ -52,10 +61,10 @@ export class AccessPolicy {
     );
   }
   reception(actor: PublicUser) {
-    invariant(canCreateAppointment(actor.role), 403, "Somente a recepção e a administração podem registrar novos atendimentos.");
+    invariant(canCreateAppointment(actor.role), 403, "Somente a recepção pode registrar novos atendimentos.");
   }
   professional(actor: PublicUser) {
-    invariant(canProvideCare(actor.role), 403, "O recepcionista pode acompanhar a fila, mas não realizar ou concluir atendimentos nem aceitar encaminhamentos.");
+    invariant(canProvideCare(actor.role), 403, "Este perfil pode acompanhar a fila, mas não realizar ou concluir atendimentos nem aceitar encaminhamentos.");
   }
   master(actor: PublicUser) {
     invariant(actor.role === "master", 403, "Acesso exclusivo ao master.");
@@ -71,11 +80,13 @@ export class AccessPolicy {
     this.municipality(actor, service.municipalityId);
     if (actor.role === "receptionist")
       invariant(actor.unitId === service.unitId, 403, "Serviço fora da unidade da recepção.");
+    if (actor.role === "coordinator")
+      invariant(actor.unitId === service.unitId, 403, "Serviço fora da unidade do coordenador.");
     if (actor.role === "attendant") {
       invariant(
-        actor.assignments.some(
+        (actor.specialtyId ? actor.specialtyId === service.specialtyId : actor.assignments.some(
           (a) => a.unitId === service.unitId && a.serviceId === service.id,
-        ),
+        )),
         403,
         "Você não está vinculado a este serviço e unidade.",
       );
@@ -85,13 +96,14 @@ export class AccessPolicy {
     this.municipality(actor, item.municipalityId);
     if (actor.role === "receptionist")
       invariant(actor.unitId === item.unitId, 403, "Atendimento fora da unidade da recepção.");
+    if (actor.role === "coordinator")
+      invariant(actor.unitId === item.unitId, 403, "Atendimento fora da unidade do coordenador.");
     if (actor.role === "attendant") {
-      invariant(
-        actor.assignments.some(
+      invariant(item.specialtyId ? item.specialtyId === actor.specialtyId && item.unitId === actor.unitId : item.specialistId ? item.specialistId === actor.id : actor.assignments.some(
           (a) => a.unitId === item.unitId && a.serviceId === item.serviceId,
         ),
         403,
-        "Atendimento fora dos seus vínculos.",
+        "Atendimento atribuído a outro especialista.",
       );
     }
   }
@@ -100,10 +112,11 @@ export class AccessPolicy {
       (actor.role === "master" ||
         item.municipalityId === actor.municipalityId) &&
       (actor.role !== "receptionist" || item.unitId === actor.unitId) &&
+      (actor.role !== "coordinator" || item.unitId === actor.unitId) &&
       (actor.role !== "attendant" ||
-        actor.assignments.some(
+        (item.specialtyId ? item.specialtyId === actor.specialtyId && item.unitId === actor.unitId : item.specialistId ? item.specialistId === actor.id : actor.assignments.some(
           (a) => a.unitId === item.unitId && a.serviceId === item.serviceId,
-        ))
+        )))
     );
   }
 }
