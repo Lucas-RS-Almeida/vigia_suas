@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: vigia-suas-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build -w @vigia/api
+    startCommand: cd api && npm run db:migrate && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: WEB_ORIGIN
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAME_SITE
+        value: none
+      - key: TRUST_PROXY
+        value: "true"

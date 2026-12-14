@@ -1,0 +1,27 @@
+{
+  "name": "vigia-suas",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "api",
+    "web",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.12 <23"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web -c green,blue \"npm run dev -w @vigia/api\" \"npm run dev -w @vigia/web\"",
+    "build": "npm run build -w @vigia/contracts && npm run build -w @vigia/api && npm run build -w @vigia/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test -w @vigia/api",
+    "db:migrate": "npm run db:migrate -w @vigia/api",
+    "db:generate": "npm run db:generate -w @vigia/api",
+    "db:bootstrap": "npm run db:bootstrap -w @vigia/api",
+    "db:demo": "npm run db:demo -w @vigia/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.3"
+  }
+}
