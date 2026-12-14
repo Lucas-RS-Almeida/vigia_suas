@@ -100,7 +100,7 @@ export async function createApp(
   const cookieOptions = {
     httpOnly: true,
     secure: env.COOKIE_SECURE,
-    sameSite: "lax" as const,
+    sameSite: env.COOKIE_SAME_SITE ?? "lax",
     path: "/api",
   };
   app.setErrorHandler((error, request, reply) => {

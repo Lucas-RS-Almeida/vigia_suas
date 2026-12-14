@@ -282,6 +282,7 @@ before(async () => {
     JWT_SECRET: "integration-secret-with-at-least-32-characters",
     WEB_ORIGIN: origin,
     COOKIE_SECURE: false,
+    COOKIE_SAME_SITE: "lax",
     TRUST_PROXY: false,
   }, new SocketGateway(), localities));
   await app.ready();
