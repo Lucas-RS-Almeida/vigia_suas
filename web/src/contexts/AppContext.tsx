@@ -78,6 +78,9 @@ export function AppProvider({
     setConnection("Conectando");
     const socket = io(socketUrl, {
       withCredentials: true,
+      // External Vercel rewrites carry Socket.IO over HTTP polling.
+      transports: import.meta.env.VITE_SOCKET_POLLING === "true"
+        ? ["polling"] : ["polling", "websocket"],
     });
     socket.on("connect", () => {
       setConnection("Tempo real ativo");
@@ -110,14 +113,14 @@ export function AppProvider({
           expire();
           return;
         }
-        setToast("Você recebeu uma nova notificação. Abra o sino para consultar.");
+        setToast("Voc� recebeu uma nova notifica��o. Abra o sino para consultar.");
         void client.invalidateQueries({ queryKey: notificationKey });
       }
     });
     socket.on("session:expired", () => {
       expire();
       setToast(
-        "A sessão foi encerrada ou suas permissões foram atualizadas. Entre novamente.",
+        "A sess�o foi encerrada ou suas permiss�es foram atualizadas. Entre novamente.",
       );
     });
     // Recovers missed events and detects revocation while the tab is suspended.
@@ -166,7 +169,7 @@ export function AppProvider({
         <div role="status" className="toast">
           {toast}
           <button aria-label="Fechar mensagem" onClick={() => setToast("")}>
-            ×
+            �
           </button>
         </div>
       )}
