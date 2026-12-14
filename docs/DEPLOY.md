@@ -11,7 +11,7 @@ Cadastre no painel do Render:
 | Variável | Origem |
 | --- | --- |
 | `DATABASE_URL` | Valor de `api/.env`, somente no backend |
-| `JWT_SECRET` | Valor de `api/.env`, somente no backend; mantenha para preservar os convites recuperáveis |
+| `JWT_SECRET` | Segredo novo e aleatório, somente no backend. Se o valor anterior foi exposto, troque-o; sessões existentes e a recuperação de convites antigos podem ser invalidadas |
 | `WEB_ORIGIN` | Origem HTTPS de produção do frontend, sem barra final |
 | `NODE_ENV` | `production` |
 | `HOST` | `0.0.0.0` |
