@@ -51,14 +51,14 @@ export const invitations = pgTable("invitations", {
   tokenHash: text("token_hash").notNull().unique(),
   tokenCiphertext: text("token_ciphertext"),
   email: text().notNull(),
-  role: roles().$type<"admin" | "attendant" | "receptionist" | "coordinator">().notNull(),
+  role: roles().notNull(),
   adminId: uuid("admin_id").references(() => users.id),
   createdBy: uuid("created_by").notNull().references(() => users.id),
   createdAt: time("created_at").notNull(),
   expiresAt: time("expires_at").notNull(),
   usedAt: time("used_at"),
   revokedAt: time("revoked_at"),
-}, (t) => [check("invitation_role", sql`${t.role}::text IN ('admin', 'attendant', 'receptionist', 'coordinator')`)]);
+}, (t) => [check("invitation_role", sql`${t.role}::text IN ('master', 'admin', 'attendant', 'receptionist', 'coordinator')`)]);
 export const users = pgTable(
   "users",
   {

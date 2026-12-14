@@ -120,6 +120,13 @@
       "when": 1796983201000,
       "tag": "0016_recover_invitation_links",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797264000000,
+      "tag": "0017_master_invitations",
+      "breakpoints": true
     }
   ]
 }

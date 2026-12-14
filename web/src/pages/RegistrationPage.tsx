@@ -47,13 +47,14 @@ export function RegistrationPage() {
     }
     setBusy(true);
     try {
-      const result = await gateway.register({ name: name.trim(), email: email.trim(), password, token, state, ibgeCode });
+      const result = await gateway.register({ name: name.trim(), email: email.trim(), password, token,
+        ...(invitation.data?.role === "master" ? {} : { state, ibgeCode }) });
       setSuccess(result.message);
       setPassword("");
       setConfirmation("");
       window.history.replaceState(null, "", "/cadastro");
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Não foi possível enviar o cadastro.");
+      setError(error instanceof Error ? error.message : "N�o foi poss�vel enviar o cadastro.");
     } finally {
       setBusy(false);
     }
@@ -64,16 +65,16 @@ export function RegistrationPage() {
       <section className="login-story">
         <Brand />
         <div>
-          <span className="eyebrow">ASSISTÊNCIA SOCIAL EM REDE</span>
-          <h1>Uma rede conectada.<br />Começa com você.</h1>
-          <p>Solicite seu acesso ao VigIA SUAS e participe da rede de atendimento do seu município.</p>
+          <span className="eyebrow">ASSIST�NCIA SOCIAL EM REDE</span>
+          <h1>Uma rede conectada.<br />Come�a com voc�.</h1>
+          <p>Solicite seu acesso ao VigIA SUAS e participe da rede de atendimento do seu munic�pio.</p>
           <div className="story-lines">
             <div><i />Preencha seus dados</div>
             <div><i />Cadastre-se com seu convite exclusivo</div>
-            <div><i />Acesse os serviços da sua unidade</div>
+            <div><i />Acesse os servi�os da sua unidade</div>
           </div>
         </div>
-        <small>VigIA SUAS · Gestão municipal de atendimentos</small>
+        <small>VigIA SUAS � Gest�o municipal de atendimentos</small>
       </section>
       <section className="login-form">
         <div className="login-form-inner">
@@ -85,10 +86,10 @@ export function RegistrationPage() {
               <Link className="button primary full" to="/login">Ir para o login <FiArrowRight /></Link>
             </div>
           ) : !/^[a-f0-9]{64}$/.test(token) || invitation.error ? (
-            <div role="alert"><p>{invitation.error?.message ?? "Você precisa de um convite válido para se cadastrar. Solicite um novo link ao master."}</p><Link to="/login" className="button">Voltar ao login</Link></div>
+            <div role="alert"><p>{invitation.error?.message ?? "Voc� precisa de um convite v�lido para se cadastrar. Solicite um novo link ao master."}</p><Link to="/login" className="button">Voltar ao login</Link></div>
           ) : invitation.isPending ? <p role="status">Validando convite...</p> : (
             <>
-              <p>Convite exclusivo para {invitation.data?.email}. O link será encerrado ao concluir seu cadastro.</p>
+              <p>Convite exclusivo para {invitation.data?.email}. O link ser� encerrado ao concluir seu cadastro.</p>
               <form onSubmit={submit}>
                 <Field label="Nome completo" required>
                   <input autoFocus autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={150} />
@@ -96,10 +97,11 @@ export function RegistrationPage() {
                 <Field label="E-mail" required>
                   <input type="email" autoComplete="email" value={email} readOnly required maxLength={254} />
                 </Field>
-                <LocationFields state={state} ibgeCode={ibgeCode} onChange={(uf, code) => { setState(uf); setIbgeCode(code); }}
-                  disabled={!!invitation.data?.municipality?.ibgeCode} municipalityName={invitation.data?.municipality?.name} />
-                {invitation.data?.role === "receptionist" && <Field label="Unidade da recepção"><input readOnly value={invitation.data.unit?.name ?? "Unidade definida pelo administrador"} /></Field>}
-                <Field label="Senha (mínimo de 10 caracteres)" required>
+                {invitation.data?.role === "master" ? <div className="info-note">Convite para acesso master global.</div> :
+                  <LocationFields state={state} ibgeCode={ibgeCode} onChange={(uf, code) => { setState(uf); setIbgeCode(code); }}
+                    disabled={!!invitation.data?.municipality?.ibgeCode} municipalityName={invitation.data?.municipality?.name} />}
+                {invitation.data?.role === "receptionist" && <Field label="Unidade da recep��o"><input readOnly value={invitation.data.unit?.name ?? "Unidade definida pelo administrador"} /></Field>}
+                <Field label="Senha (m�nimo de 10 caracteres)" required>
                   <span className="password-input">
                     <input type={show ? "text" : "password"} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} maxLength={128} />
                     <button type="button" className="icon-button" aria-label={show ? "Ocultar senha" : "Mostrar senha"} onClick={() => setShow(!show)}>{show ? <FiEyeOff /> : <FiEye />}</button>
@@ -109,7 +111,7 @@ export function RegistrationPage() {
                   <input type={show ? "text" : "password"} autoComplete="new-password" value={confirmation} onChange={(e) => setConfirmation(e.target.value)} required minLength={10} maxLength={128} />
                 </Field>
                 {error && <div className="form-error" role="alert">{error}</div>}
-                <button className="button primary full" disabled={busy || !ibgeCode}>{busy ? "Enviando cadastro..." : "Concluir cadastro"}<FiArrowRight /></button>
+                <button className="button primary full" disabled={busy || (invitation.data?.role !== "master" && !ibgeCode)}>{busy ? "Enviando cadastro..." : "Concluir cadastro"}<FiArrowRight /></button>
               </form>
               <div className="login-help"><Link to="/login"><FiArrowLeft /> Voltar para o login</Link></div>
             </>

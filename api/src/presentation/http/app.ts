@@ -65,7 +65,7 @@ export async function createApp(
     cors({
       origin,
       credentials: true,
-      methods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"],
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowedHeaders: ["Content-Type", "X-Vigia-Request"],
     }),
   );
@@ -86,7 +86,7 @@ export async function createApp(
       request.headers.origin === origin &&
         request.headers["x-vigia-request"] === "1",
       403,
-      "Origem de requisição inválida.",
+      "Origem de requisi��o inv�lida.",
     );
   });
   const authenticated = async (request: FastifyRequest) => {
@@ -107,7 +107,7 @@ export async function createApp(
     if (error instanceof ZodError)
       return reply
         .status(400)
-        .send({ message: error.issues[0]?.message ?? "Dados inválidos." });
+        .send({ message: error.issues[0]?.message ?? "Dados inv�lidos." });
     if (error instanceof AppError)
       return reply
         .status(error.status)
@@ -123,20 +123,20 @@ export async function createApp(
         .status(409)
         .send({
           message:
-            "Este registro já existe. Atualize a página e tente novamente.",
+            "Este registro j� existe. Atualize a p�gina e tente novamente.",
         });
     if (code === "23503" || code === "23514")
       return reply
         .status(400)
-        .send({ message: "Há um vínculo inválido neste cadastro." });
+        .send({ message: "H� um v�nculo inv�lido neste cadastro." });
     if (pgError.statusCode && pgError.statusCode < 500)
       return reply
         .status(pgError.statusCode)
         .send({ message: (error as Error).message });
-    request.log.error({ err: error }, "Falha na requisição");
+    request.log.error({ err: error }, "Falha na requisi��o");
     return reply
       .status(500)
-      .send({ message: "Não foi possível concluir. Tente novamente." });
+      .send({ message: "N�o foi poss�vel concluir. Tente novamente." });
   });
   app.get("/api/health", async () => ({ status: "ok" }));
   app.get("/api/waiting/:key", async (request, reply) => {
@@ -234,6 +234,12 @@ export async function createApp(
       protectedApp.post("/municipalities", (request) =>
         directory.saveMunicipality(request.actor, request.body),
       );
+      for (const resource of ["municipalities", "units"] as const) {
+        protectedApp.delete(`/${resource}/:id`, (request) => {
+          const { confirmation } = z.object({ confirmation: z.literal("EXCLUIR") }).strict().parse(request.body);
+          return directory.delete(request.actor, resource, idOf(request), confirmation);
+        });
+      }
       protectedApp.put("/municipalities/:id", (request) =>
         directory.saveMunicipality(request.actor, request.body, idOf(request)),
       );

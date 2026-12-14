@@ -55,6 +55,7 @@ export interface Gateway {
   logout(): Promise<void>;
   catalog(): Promise<Catalog>;
   users(): Promise<PublicUser[]>;
+  deleteDirectory(resource: "municipalities" | "units", id: string, confirmation: string): Promise<{ deletedUsers: number; deletedAppointments: number }>;
   manageUser(id: string, action: "delete" | "block" | "unblock"): Promise<{ affected: number }>;
   save(
     resource: "users" | "municipalities" | "units" | "services",

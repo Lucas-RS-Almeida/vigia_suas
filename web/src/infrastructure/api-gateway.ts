@@ -28,7 +28,7 @@ export class ApiGateway implements Gateway {
       (error) => {
         const message =
           error.response?.data?.message ??
-          "Não foi possível conectar. Verifique sua conexão e tente novamente.";
+          "N�o foi poss�vel conectar. Verifique sua conex�o e tente novamente.";
         return Promise.reject(new ApiError(message, error.response?.status));
       },
     );
@@ -86,6 +86,9 @@ export class ApiGateway implements Gateway {
   }
   async users() {
     return (await this.http.get<PublicUser[]>("/users")).data;
+  }
+  async deleteDirectory(resource: "municipalities" | "units", id: string, confirmation: string) {
+    return (await this.http.delete<{ deletedUsers: number; deletedAppointments: number }>(`/${resource}/${id}`, { data: { confirmation } })).data;
   }
   async manageUser(id: string, action: "delete" | "block" | "unblock") {
     return (await this.http.post<{ affected: number }>(`/users/${id}/access`, { action, confirmed: true })).data;
