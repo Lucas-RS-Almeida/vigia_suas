@@ -16,8 +16,16 @@ export class SocketGateway implements Realtime {
     }
     this.io = new Server(server, {
       cors: { origin: [...allowedOrigins], credentials: true },
-      allowRequest: (request, callback) =>
-        callback(null, !!request.headers.origin && allowedOrigins.has(request.headers.origin)),
+      allowRequest: (request, callback) => {
+        // Same-origin polling GETs may omit Origin. Validate Referer instead;
+        // an explicit Origin always takes precedence, including a foreign one.
+        let requestOrigin = request.headers.origin;
+        if (!requestOrigin && request.headers.referer) {
+          try { requestOrigin = new URL(request.headers.referer).origin; }
+          catch { /* Reject malformed referrers below. */ }
+        }
+        callback(null, !!requestOrigin && allowedOrigins.has(requestOrigin));
+      },
     });
     this.io.use(async (socket, next) => {
       try {
@@ -36,7 +44,7 @@ export class SocketGateway implements Realtime {
         await socket.join("session:" + session.sessionId);
         next();
       } catch {
-        next(new Error("Sessão inválida."));
+        next(new Error("Sess�o inv�lida."));
       }
     });
     this.io.on("connection", (socket) => {
@@ -56,13 +64,13 @@ export class SocketGateway implements Realtime {
     display.use(async (socket, next) => {
       try {
         const key = socket.handshake.auth?.key;
-        if (typeof key !== "string" || !waiting) throw new Error("Painel inválido");
+        if (typeof key !== "string" || !waiting) throw new Error("Painel inv�lido");
         const { unit } = await waiting.boardUnit(key);
         socket.data.unitId = unit.id;
         socket.data.waitingKey = key;
         await socket.join("unit:" + unit.id);
         next();
-      } catch { next(new Error("Painel de espera indisponível.")); }
+      } catch { next(new Error("Painel de espera indispon�vel.")); }
     });
     display.on("connection", (socket) => {
       const timer = setInterval(async () => {
