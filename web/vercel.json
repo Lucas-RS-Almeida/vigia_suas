@@ -10,6 +10,10 @@
       "destination": "https://vigia-suas-api.onrender.com/api/:path*"
     },
     {
+      "source": "/socket.io/",
+      "destination": "https://vigia-suas-api.onrender.com/socket.io/"
+    },
+    {
       "source": "/socket.io/:path*",
       "destination": "https://vigia-suas-api.onrender.com/socket.io/:path*"
     },
@@ -19,3 +23,4 @@
     }
   ]
 }
+
