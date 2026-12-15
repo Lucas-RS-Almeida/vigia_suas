@@ -100,6 +100,7 @@ export class QueueService {
     return service;
   }
   private async recordCall(tx: Store, actor: PublicUser, item: Appointment, service: Service | null, destination: string) {
+    new AccessPolicy(tx).appointment(actor, item);
     invariant(["waiting", "called", "no_show"].includes(item.status), 409, "Esta ficha não está disponível para chamada.");
     invariant(item.status !== "called" || item.assignedTo === actor.id || actor.role !== "attendant", 409, "A senha está sendo chamada por outro profissional.");
     if (item.specialtyId) invariant(item.specialtyId === actor.specialtyId && item.unitId === actor.unitId, 403, "Esta senha pertence a outra especialidade.");
@@ -122,10 +123,12 @@ export class QueueService {
   }
   private async next(tx: Store, actor: PublicUser, service: Service, destination: string) {
     const candidates = (await tx.find("appointments", { serviceId: service.id, status: "waiting" })).sort(compareQueue);
-    if (!candidates[0]) return null;
-    const item = await tx.get("appointments", candidates[0].id, true);
-    invariant(item?.status === "waiting", 409, "A fila foi atualizada. Tente novamente.");
-    return this.recordCall(tx, actor, item, service ?? null, destination);
+    for (const candidate of candidates) {
+      const item = await tx.get("appointments", candidate.id, true);
+      if (item?.status !== "waiting") continue;
+      return this.recordCall(tx, actor, item, service, destination);
+    }
+    return null;
   }
   private async nextForSpecialist(tx: Store, actor: PublicUser, destination: string) {
     const attendants = actor.specialtyId ? await tx.find("users", { unitId: actor.unitId, specialtyId: actor.specialtyId, active: true }) : [];
@@ -135,16 +138,22 @@ export class QueueService {
         ? item.specialtyId === actor.specialtyId || (!item.specialtyId && !!item.specialistId && attendantIds.has(item.specialistId))
         : item.specialistId === actor.id),
     ).sort(compareQueue);
-    if (!candidates[0]) return null;
-    const item = await tx.get("appointments", candidates[0].id, true);
-    invariant(item?.status === "waiting", 409, "A fila foi atualizada. Tente novamente.");
-    const service = item.serviceId ? await tx.get("services", item.serviceId) : null;
-    return this.recordCall(tx, actor, item, service ?? null, destination);
+    for (const candidate of candidates) {
+      const item = await tx.get("appointments", candidate.id, true);
+      if (item?.status !== "waiting") continue;
+      const service = item.serviceId ? await tx.get("services", item.serviceId) : null;
+      return this.recordCall(tx, actor, item, service ?? null, destination);
+    }
+    return null;
   }
-  private async publish(unitId: string) {
+  private async publish(unitId: string, called?: Appointment | null) {
     const unit = await this.store.get("units", unitId);
     if (!unit) return;
     const users = await this.store.find("users", { active: true });
+    if (called?.status === "called" && called.assignedTo) {
+      const recipients = users.filter((u) => u.role === "master" || (u.municipalityId === unit.municipalityId && (u.role === "admin" || u.unitId === unitId))).map((u) => u.id);
+      this.realtime.appointmentCalled?.({ id: called.id, status: "called", assignedTo: called.assignedTo }, recipients);
+    }
     this.realtime.changed(users.filter((u) => u.role === "master" || u.municipalityId === unit.municipalityId).map((u) => u.id));
     this.realtime.unitChanged?.(unitId);
   }
@@ -155,12 +164,11 @@ export class QueueService {
     invariant(previous, 404, "Atendimento não encontrado.");
     const result = await this.store.transaction(async (tx) => {
       const service = previous.serviceId ? await this.service(tx, actor, previous.serviceId) : null;
-      new AccessPolicy(tx).appointment(actor, previous);
       const item = await tx.get("appointments", id, true);
       invariant(item, 404, "Atendimento não encontrado.");
       return this.recordCall(tx, actor, item, service, data.destination);
     });
-    await this.publish(result.unitId);
+    await this.publish(result.unitId, result);
     return result;
   }
   async callNext(actor: PublicUser, serviceId: string, input: unknown) {
@@ -170,7 +178,7 @@ export class QueueService {
       const service = await this.service(tx, actor, serviceId);
       return { unitId: service.unitId, item: await this.next(tx, actor, service, data.destination) };
     });
-    await this.publish(result.unitId);
+    await this.publish(result.unitId, result.item);
     return result.item;
   }
   async callNextForSpecialist(actor: PublicUser, input: unknown) {
@@ -187,7 +195,7 @@ export class QueueService {
     const result = await this.store.transaction(async (tx) => ({
       unitId: actor.unitId!, item: await this.nextForSpecialist(tx, actor, data.destination),
     }));
-    await this.publish(result.unitId);
+    await this.publish(result.unitId, result.item);
     return result.item;
   }
   async noShow(actor: PublicUser, id: string, input: unknown) {
@@ -209,7 +217,7 @@ export class QueueService {
         appointmentId: id, actorId: actor.id, title: "Não compareceu à chamada", detail: "Ficha mantida no histórico para nova chamada.", createdAt: at });
       return { missed, next: data.callNext ? (previous.specialtyId || previous.specialistId ? await this.nextForSpecialist(tx, actor, data.destination) : service ? await this.next(tx, actor, service, data.destination) : null) : null };
     });
-    await this.publish(result.missed.unitId);
+    await this.publish(result.missed.unitId, result.next);
     return result;
   }
 }

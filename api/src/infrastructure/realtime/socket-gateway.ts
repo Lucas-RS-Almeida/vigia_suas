@@ -3,6 +3,7 @@ import type { Server as HttpServer } from "node:http";
 import cookieParser from "cookie-parser";
 import type { AuthService } from "../../application/use-cases/auth-service.js";
 import type { Realtime } from "../../application/ports/security.js";
+import type { AppointmentReservation } from "@vigia/contracts";
 
 export class SocketGateway implements Realtime {
   private io?: Server;
@@ -84,6 +85,10 @@ export class SocketGateway implements Realtime {
   changed(userIds: string[]) {
     for (const id of new Set(userIds))
       this.io?.to("user:" + id).emit("data:changed");
+  }
+  appointmentCalled(reservation: AppointmentReservation, userIds: string[]) {
+    for (const id of new Set(userIds))
+      this.io?.to("user:" + id).emit("appointment:called", reservation);
   }
   notificationCreated(notifications: { id: string; userId: string }[]) {
     for (const { id, userId } of notifications)

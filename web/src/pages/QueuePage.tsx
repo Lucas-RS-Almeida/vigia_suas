@@ -14,7 +14,7 @@ import {
 import { useAppointments, useCatalog } from "../application/queries";
 import { useApp } from "../contexts/AppContext";
 import { useAction } from "../application/queries";
-import { canCreateAppointment, compareQueue } from "@vigia/contracts";
+import { canCreateAppointment, compareQueue, isAppointmentReservedForAnother } from "@vigia/contracts";
 import { WaitingLink } from "../components/WaitingLink";
 import {
   Header,
@@ -196,10 +196,12 @@ export function QueuePage({ adminRecords = false }: { adminRecords?: boolean }) 
                       )}
                     </td>
                     <td>
-                      <Link to={"/appointments/" + row.id}>
+                      {isAppointmentReservedForAnother(user, row) ? <>
+                        <strong>{row.citizenName}</strong><small>{row.protocol}</small>
+                      </> : <Link to={"/appointments/" + row.id}>
                         <strong>{row.citizenName}</strong>
                         <small>{row.protocol}</small>
-                      </Link>
+                      </Link>}
                     </td>
                     <td>
                       {row.specialtyId ? catalog.data?.specialties.find((s) => s.id === row.specialtyId)?.name : catalog.data?.services.find(
@@ -217,13 +219,13 @@ export function QueuePage({ adminRecords = false }: { adminRecords?: boolean }) 
                       <Badge status={row.status} />
                     </td>
                     <td>
-                      <Link
+                      {isAppointmentReservedForAnother(user, row) ? <span className="muted">Reservado para outro atendente</span> : <Link
                         className="icon-button"
                         to={"/appointments/" + row.id}
                         aria-label={"Abrir atendimento de " + row.citizenName}
                       >
                         <FiArrowUpRight />
-                      </Link>
+                      </Link>}
                       {adminRecords && <button type="button" className="icon-button remove-row-button" title="Excluir atendimento" aria-label={`Excluir atendimento ${row.protocol}`} disabled={remove.isPending} onClick={() => {
                         if (window.confirm(`Excluir o atendimento ${row.protocol} de ${row.citizenName}? O histórico e os dados de continuidade vinculados também serão removidos.`)) remove.mutate(row.id);
                       }}><FiTrash2 /></button>}

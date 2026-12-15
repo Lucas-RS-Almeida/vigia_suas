@@ -288,6 +288,14 @@ export interface Appointment {
   startedAt: string | null;
   closedAt: string | null;
 }
+export interface AppointmentReservation {
+  id: string;
+  status: "called";
+  assignedTo: string;
+}
+export function isAppointmentReservedForAnother(actor: Pick<PublicUser, "id" | "role"> | null | undefined, item: Pick<Appointment, "status" | "assignedTo">) {
+  return actor?.role === "attendant" && ["called", "in_progress"].includes(item.status) && item.assignedTo !== actor.id;
+}
 export interface Referral {
   id: string;
   municipalityId: string;

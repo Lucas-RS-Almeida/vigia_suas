@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { formatDocument, outcomeLabels, canProvideCare, type Outcome } from "@vigia/contracts";
+import { formatDocument, outcomeLabels, canProvideCare, isAppointmentReservedForAnother, type Outcome } from "@vigia/contracts";
 import {
   FiArrowLeft,
   FiCheck,
@@ -84,6 +84,7 @@ export function AppointmentPage() {
       />
     );
   const { appointment: item, events, specialist } = query.data!;
+  const reservedForAnother = isAppointmentReservedForAnother(user, item);
   const unit = catalog.data?.units.find((u) => u.id === item.unitId);
   const service = catalog.data?.services.find((s) => s.id === item.serviceId);
   const assignedServices = new Set(user?.assignments.map((assignment) => assignment.serviceId) ?? []);
@@ -116,7 +117,7 @@ export function AppointmentPage() {
         description={item.protocol + " · " + ticket(item.ticket)}
         action={<Badge status={item.status} />}
       />
-      <div className="appointment-ticket-tools">{user?.role !== "admin" && user?.role !== "master" && <TicketActions id={item.id} />}
+      <div className="appointment-ticket-tools">{!reservedForAnother && user?.role !== "admin" && user?.role !== "master" && <TicketActions id={item.id} />}
         {user?.role === "receptionist" && <WaitingLink unitId={item.unitId} />}
         {user?.role === "admin" && <button type="button" className="button danger" disabled={removeAppointment.isPending} onClick={() => {
           if (window.confirm(`Excluir o atendimento ${item.protocol} de ${item.citizenName}? O histórico e as continuidades vinculadas também serão removidos.`)) removeAppointment.mutate(undefined);
@@ -164,7 +165,8 @@ export function AppointmentPage() {
                 <span className="muted">Início em {date(item.startedAt)}</span>
               )}
             </div>
-            {["waiting", "called", "no_show"].includes(item.status) && user?.role === "attendant" && (
+            {reservedForAnother && <div className="info-note">Esta senha está reservada para outro atendente.</div>}
+            {!reservedForAnother && ["waiting", "called", "no_show"].includes(item.status) && user?.role === "attendant" && (
               <div className="form-actions">
                 <Field label="Sala de atendimento"><input value={callDestination} readOnly /></Field>
                 <button className="button" disabled={call.isPending || !callDestination.trim()} onClick={() => call.mutate(undefined)}>{item.status === "called" ? "Chamar novamente" : "Chamar senha"}</button>

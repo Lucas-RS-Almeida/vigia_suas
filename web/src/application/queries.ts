@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApp } from "../contexts/AppContext";
+import { ApiError } from "../infrastructure/api-gateway";
 export function useCatalog() {
   const { gateway, user } = useApp();
   return useQuery({
@@ -39,6 +40,9 @@ export function useAction<T, R>(
       void client.invalidateQueries();
       onSuccess?.(result);
     },
-    onError: (error) => notice(error.message),
+    onError: (error) => {
+      notice(error.message);
+      if (error instanceof ApiError && error.status === 409) void client.invalidateQueries();
+    },
   });
 }

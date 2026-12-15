@@ -6,7 +6,8 @@ import {
   type ReactNode,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { PublicUser, Notification } from "@vigia/contracts";
+import type { PublicUser, Notification, AppointmentReservation } from "@vigia/contracts";
+import { applyAppointmentReservation } from "../application/queue-realtime";
 import type { Gateway } from "../domain/gateway";
 import { io } from "socket.io-client";
 import { ApiError } from "../infrastructure/api-gateway";
@@ -91,6 +92,10 @@ export function AppProvider({
     socket.on("data:changed", () => {
       notificationRevision++;
       void client.invalidateQueries();
+    });
+    socket.on("appointment:called", (reservation: AppointmentReservation) => {
+      if (current && reservation?.id && reservation.assignedTo && reservation.status === "called")
+        void applyAppointmentReservation(client, user.id, reservation);
     });
     socket.on("notification:created", async ({ id }: { id: string }) => {
       if (!current || !id || seen.has(id)) return;

@@ -1,7 +1,7 @@
 import type { PublicUser, Service, Appointment } from "@vigia/contracts";
 import type { Store } from "../ports/store.js";
 import { invariant } from "../../domain/errors.js";
-import { canManageUsers, canCreateAppointment, canProvideCare, isMunicipalStaff } from "@vigia/contracts";
+import { canManageUsers, canCreateAppointment, canProvideCare, isMunicipalStaff, isAppointmentReservedForAnother } from "@vigia/contracts";
 
 export class AccessPolicy {
   constructor(private store: Store) {}
@@ -105,6 +105,7 @@ export class AccessPolicy {
         403,
         "Atendimento atribuído a outro especialista.",
       );
+      invariant(!isAppointmentReservedForAnother(actor, item), 409, "Esta senha está reservada para outro atendente. A fila foi atualizada.");
     }
   }
   visible(actor: PublicUser, item: Appointment) {
