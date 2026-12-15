@@ -3,7 +3,7 @@ import { Navigate, useLocation } from "react-router-dom";
 import { FiArrowRight, FiShield, FiEye, FiEyeOff } from "react-icons/fi";
 import { useApp } from "../contexts/AppContext";
 import { Brand } from "../components/Layout";
-import { Field } from "../components/ui";
+import { Field, Loading } from "../components/ui";
 
 export function LoginPage() {
   const { user, login, loading } = useApp();
@@ -19,9 +19,7 @@ export function LoginPage() {
     return (
       <div className="login-auth-check">
         <Brand />
-        <div className="loading" role="status" aria-live="polite">
-          <span /> Verificando sua sessão…
-        </div>
+        <Loading title="Verificando sua sess�o" description="Estamos preparando seu acesso ao sistema." />
       </div>
     );
   if (user)
@@ -48,14 +46,14 @@ export function LoginPage() {
       <section className="login-story">
         <Brand />
         <div>
-          <span className="eyebrow">ASSISTÊNCIA SOCIAL EM REDE</span>
+          <span className="eyebrow">ASSIST�NCIA SOCIAL EM REDE</span>
           <h1>
             Cada atendimento.
             <br />
             Uma continuidade.
           </h1>
           <p>
-            Organize a recepção, conecte suas unidades e acompanhe o que a rede
+            Organize a recep��o, conecte suas unidades e acompanhe o que a rede
             consegue resolver.
           </p>
           <div className="story-lines">
@@ -69,11 +67,11 @@ export function LoginPage() {
             </div>
             <div>
               <i />
-              Resultados para a gestão
+              Resultados para a gest�o
             </div>
           </div>
         </div>
-        <small>VigIA SUAS · Gestão municipal de atendimentos</small>
+        <small>VigIA SUAS � Gest�o municipal de atendimentos</small>
       </section>
       <section className="login-form">
         <div className="login-form-inner">
@@ -81,7 +79,7 @@ export function LoginPage() {
             <FiShield />
           </span>
           <h2>Acesse sua unidade</h2>
-          <p>Entre com o e-mail e a senha cadastrados pela administração.</p>
+          <p>Entre com o e-mail e a senha cadastrados pela administra��o.</p>
           <form onSubmit={submit}>
             <Field label="E-mail" required>
               <input
@@ -129,13 +127,13 @@ export function LoginPage() {
               </div>
             )}
             <button className="button primary full" disabled={busy}>
-              {busy ? "Entrando…" : "Entrar no sistema"}
+              {busy ? "Entrando." : "Entrar no sistema"}
               <FiArrowRight />
             </button>
           </form>
           <div className="login-help">
             Precisa de acesso ou de uma nova senha? Procure o administrador
-            responsável pelo seu cadastro.
+            respons�vel pelo seu cadastro.
           </div>
         </div>
       </section>

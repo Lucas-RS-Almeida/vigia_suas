@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { FiX, FiAlertCircle, FiArrowRight, FiInbox } from "react-icons/fi";
+import { FiX, FiAlertCircle, FiArrowRight, FiInbox, FiClock, FiRefreshCw } from "react-icons/fi";
 import { statusLabels, type Status } from "@vigia/contracts";
 
 export const date = (value: string | null | undefined, withTime = true) =>
@@ -11,7 +11,7 @@ export const date = (value: string | null | undefined, withTime = true) =>
         year: "numeric",
         ...(withTime ? ({ hour: "2-digit", minute: "2-digit" } as const) : {}),
       })
-    : "—";
+    : "-";
 export const ticket = (value: number) =>
   "S-" + value.toString().padStart(3, "0");
 export function Header({
@@ -50,10 +50,22 @@ export function Tag({
 }) {
   return <span className={"badge " + tone}>{children}</span>;
 }
-export function Loading() {
+export function Loading({ title = "Carregando informa��es", description = "Estamos preparando seus dados. Aguarde um instante." }: { title?: string; description?: string }) {
   return (
-    <div className="loading" role="status">
-      <span /> Carregando informações…
+    <div className="loading" role="status" aria-live="polite" aria-atomic="true">
+      <div className="loading-content">
+        <div className="loading-illustration" aria-hidden="true">
+          <span className="loading-orbit" />
+          <span className="loading-symbol"><FiClock /></span>
+          <span className="loading-satellite"><FiRefreshCw /></span>
+        </div>
+        <div className="loading-copy">
+          <span className="loading-eyebrow">Um momento para conectar</span>
+          <h3>{title}</h3>
+          <p>{description}</p>
+        </div>
+        <div className="loading-dots" aria-hidden="true"><i /><i /><i /></div>
+      </div>
     </div>
   );
 }
@@ -67,7 +79,7 @@ export function ErrorState({
   return (
     <div className="empty error" role="alert">
       <FiAlertCircle />
-      <h3>Não foi possível carregar</h3>
+      <h3>N�o foi poss�vel carregar</h3>
       <p>{error.message}</p>
       {retry && (
         <button className="button" onClick={retry}>
@@ -79,7 +91,7 @@ export function ErrorState({
 }
 export function Empty({
   title = "Nenhum registro encontrado",
-  description = "Os registros aparecerão aqui após o cadastro.",
+  description = "Os registros aparecer�o aqui ap�s o cadastro.",
   action,
 }: {
   title?: string;
@@ -194,7 +206,7 @@ export function Primary({
 }) {
   return (
     <button className="button primary" type="submit" disabled={pending || disabled}>
-      {pending ? "Salvando…" : children}
+      {pending ? "Salvando." : children}
       {!pending && <FiArrowRight />}
     </button>
   );
