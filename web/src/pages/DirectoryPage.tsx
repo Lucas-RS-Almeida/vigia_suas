@@ -25,6 +25,7 @@ import {
   Empty,
 } from "../components/ui";
 import { LocationFields } from "../components/LocationFields";
+import { RefreshButton } from "../components/RefreshButton";
 
 type Resource = "municipalities" | "users" | "units" | "services";
 type RecordItem = Municipality | PublicUser | Unit | Service | Specialty;
@@ -211,22 +212,34 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
     event.preventDefault();
     if (draft) action.mutate(draft);
   }
+  const searchControl = <label className="search-input">
+    <FiSearch aria-hidden="true" />
+    <input
+      aria-label={resource === "users" ? "Buscar usuário por nome ou e-mail" : "Buscar cadastro"}
+      value={search}
+      onChange={(event) => setSearch(event.target.value)}
+      placeholder={resource === "users" ? "Buscar por nome ou e-mail" : "Buscar por nome"}
+    />
+  </label>;
   return (
     <>
       <Header
         title={info.title}
         description={info.description}
         action={
+          <div className="directory-header-actions">
+          {resource === "users" && <RefreshButton queries={[users, catalog]} />}
           <button className="button primary" onClick={() => edit()}>
             <FiPlus />
             Cadastrar {info.singular}
           </button>
+          </div>
         }
       />
       <div className="card">
-        <div className="table-toolbar wrap directory-toolbar">
-          {resource === "users" && user?.role === "master" && <label>
-            Município
+        <div className={`table-toolbar wrap directory-toolbar${resource === "users" ? " users-toolbar" : ""}`}>
+          {resource === "users" && user?.role === "master" && <label className="directory-filter-field">
+            <span>Município</span>
             <select aria-label="Filtrar usuários por município" value={municipalityFilter} onChange={(event) => setMunicipalityFilter(event.target.value)}>
               <option value="">Todos os municípios</option>
               {data.municipalities.map((municipality) => <option key={municipality.id} value={municipality.id}>
@@ -234,16 +247,11 @@ export function DirectoryPage({ resource }: { resource: Resource }) {
               </option>)}
             </select>
           </label>}
-          <label className="search-input">
-            <FiSearch />
-            <input
-              aria-label={resource === "users" ? "Buscar usuário por nome ou e-mail" : "Buscar cadastro"}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={resource === "users" ? "Buscar por nome ou e-mail" : "Buscar por nome"}
-            />
-          </label>
-          <span className="muted">{visible.length} registros</span>
+          {resource === "users" ? <div className="directory-search-field">
+            <span>Buscar usuário</span>
+            {searchControl}
+          </div> : searchControl}
+          <span className="muted directory-record-count" aria-live="polite">{visible.length} registros</span>
         </div>
         {!visible.length ? (
           <Empty />
