@@ -13,7 +13,7 @@ export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1).max(128),
   newPassword: z.string().min(10).max(128),
   confirmPassword: z.string().min(1).max(128),
-}).strict().refine((value) => value.newPassword === value.confirmPassword, "A confirma��o n�o corresponde � nova senha.")
+}).strict().refine((value) => value.newPassword === value.confirmPassword, "A confirmação não corresponde à nova senha.")
   .refine((value) => value.currentPassword !== value.newPassword, "Escolha uma senha diferente da atual.");
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export const deleteAccountSchema = z.object({
@@ -62,8 +62,8 @@ export const invitationSchema = z.object({
   adminId: id.nullish(),
   unitId: id.nullish(),
   validHours: z.number().int().min(1).max(720).default(72),
-}).refine((v) => !isMunicipalStaff(v.role) || !!v.adminId, "Selecione o administrador respons�vel.")
-  .refine((v) => !isMunicipalStaff(v.role) || !!v.unitId, "Selecione a unidade do usu�rio.");
+}).refine((v) => !isMunicipalStaff(v.role) || !!v.adminId, "Selecione o administrador responsável.")
+  .refine((v) => !isMunicipalStaff(v.role) || !!v.unitId, "Selecione a unidade do usuário.");
 export type InvitationInput = z.infer<typeof invitationSchema>;
 export interface Invitation {
   canRecoverLink?: boolean;
@@ -109,7 +109,7 @@ export const unitSchema = z.object({
   name,
   address: z.string().trim().max(250).default(""),
   priorityGroups: z.array(z.string().trim().min(2).max(80)).max(20).default([])
-    .refine((groups) => new Set(groups.map((group) => group.toLocaleLowerCase("pt-BR"))).size === groups.length, "N�o repita grupos priorit�rios."),
+    .refine((groups) => new Set(groups.map((group) => group.toLocaleLowerCase("pt-BR"))).size === groups.length, "Não repita grupos prioritários."),
   municipalityId: id.optional(),
   active: z.boolean().default(true),
 });
@@ -126,7 +126,7 @@ export const specialtySchema = z.object({
   rooms: z.array(z.string().trim().min(1).max(80)).min(1).max(50),
   active: z.boolean().default(true),
   services: z.array(z.object({ id: id.optional(), name, active: z.boolean().default(true) })).min(1).max(100),
-}).refine((value) => new Set(value.rooms.map((room) => room.toLocaleLowerCase("pt-BR"))).size === value.rooms.length, "N�o repita salas nesta especialidade.");
+}).refine((value) => new Set(value.rooms.map((room) => room.toLocaleLowerCase("pt-BR"))).size === value.rooms.length, "Não repita salas nesta especialidade.");
 export const assignmentSchema = z.object({ unitId: id, serviceId: id });
 export const userSchema = z.object({
   unitId: id.nullish(),
@@ -146,7 +146,7 @@ export const userSchema = z.object({
   adminId: id.nullish(),
   active: z.boolean().default(true),
   assignments: z.array(assignmentSchema).max(100).default([]),
-}).refine((v) => isMunicipalStaff(v.role) ? !!v.unitId : true, "Selecione a unidade do usu�rio.");
+}).refine((v) => isMunicipalStaff(v.role) ? !!v.unitId : true, "Selecione a unidade do usuário.");
 export function formatDocument(value: string) {
   const digits = value.replace(/\D/g, "").slice(0, 14);
   if (digits.length <= 11) return digits
@@ -164,7 +164,7 @@ export const appointmentSchema = z.object({
   cpf: z
     .string()
     .transform((v) => v.replace(/\D/g, ""))
-    .refine((v) => /^(?:\d{11}|\d{14})$/.test(v), "Informe os 11 d�gitos do CPF ou os 14 d�gitos do CNPJ."),
+    .refine((v) => /^(?:\d{11}|\d{14})$/.test(v), "Informe os 11 dígitos do CPF ou os 14 dígitos do CNPJ."),
   demand: z.string().trim().min(3).max(180),
   description: z.string().trim().min(5).max(3000),
   unitId: id,
@@ -206,7 +206,7 @@ export const periodSchema = z
   })
   .refine(
     (v) => !v.from || !v.to || v.from <= v.to,
-    "O in�cio precisa ser anterior ao fim.",
+    "O início precisa ser anterior ao fim.",
   );
 export type Assignment = z.infer<typeof assignmentSchema>;
 export interface PublicUser {
@@ -358,7 +358,7 @@ export interface WaitingBoard {
   history: BoardCall[];
   queue: { ticket: number; serviceId: string | null; specialistId?: string | null; serviceName: string; position: number; priority: "standard" | "priority" }[];
 }
-export const callSchema = z.object({ destination: z.string().trim().min(1).max(80).default("Recep��o") });
+export const callSchema = z.object({ destination: z.string().trim().min(1).max(80).default("Recepção") });
 export const noShowSchema = callSchema.extend({ callNext: z.boolean().default(true) });
 export const compareQueue = (a: Pick<Appointment, "priority" | "createdAt" | "ticket">, b: Pick<Appointment, "priority" | "createdAt" | "ticket">) =>
   Number(b.priority === "priority") - Number(a.priority === "priority") || a.createdAt.localeCompare(b.createdAt) || a.ticket - b.ticket;
@@ -393,14 +393,14 @@ export const roleLabels: Record<Role, string> = {
 };
 export const statusLabels: Record<Status, string> = {
   called: "Senha chamada",
-  no_show: "N�o compareceu",
+  no_show: "Não compareceu",
   waiting: "Aguardando",
   in_progress: "Em atendimento",
-  completed: "Conclu�do",
+  completed: "Concluído",
   referred: "Encaminhado",
 };
 export const outcomeLabels: Record<Outcome, string> = {
   resolved: "Resolvido",
   partial: "Parcialmente atendido",
-  unresolved: "N�o atendido",
+  unresolved: "Não atendido",
 };

@@ -38,12 +38,12 @@ export class DirectoryService {
   }
   async manageUser(actor: PublicUser, id: string, action: "delete" | "block" | "unblock") {
     new AccessPolicy(this.store).master(actor);
-    invariant(actor.id !== id, 400, "Gerencie sua pr�pria conta em Minha conta.");
+    invariant(actor.id !== id, 400, "Gerencie sua própria conta em Minha conta.");
     const affected = await this.store.transaction(async (tx) => {
       const current = await tx.get("users", actor.id, true);
       invariant(current?.active && !current.deletedAt && current.role === "master", 403, "Acesso exclusivo ao master ativo.");
       const target = await tx.get("users", id, true);
-      invariant(target && !target.deletedAt, 404, "Usu�rio n�o encontrado.");
+      invariant(target && !target.deletedAt, 404, "Usuário não encontrado.");
       return action === "delete" ? deleteUserAccounts(tx, target) : changeUserAccess(tx, target, action === "unblock");
     });
     this.realtime.revoke(affected);
@@ -90,7 +90,7 @@ export class DirectoryService {
         invariant(
           await tx.get("municipalities", id, true),
           404,
-          "Munic�pio n�o encontrado.",
+          "Município não encontrado.",
         );
       const values = { ...data, ...(location ?? {}) };
       return id
@@ -111,16 +111,16 @@ export class DirectoryService {
     const data = unitSchema.parse(input);
     return this.store.transaction(async (tx) => {
       const previous = id ? await tx.get("units", id, true) : undefined;
-      if (id) invariant(previous, 404, "Unidade n�o encontrada.");
+      if (id) invariant(previous, 404, "Unidade não encontrada.");
       const municipalityId =
         previous?.municipalityId ??
         (actor.role === "master" ? data.municipalityId : actor.municipalityId);
-      invariant(municipalityId, 400, "Selecione o munic�pio.");
+      invariant(municipalityId, 400, "Selecione o município.");
       policy.municipality(actor, municipalityId);
       invariant(
         (await tx.get("municipalities", municipalityId))?.active,
         400,
-        "Munic�pio inativo.",
+        "Município inativo.",
       );
       const values = {
         name: data.name,
@@ -137,19 +137,19 @@ export class DirectoryService {
   async saveService(actor: PublicUser, input: unknown, id?: string) {
     const policy = new AccessPolicy(this.store);
     policy.manager(actor);
-    invariant(actor.role === "admin", 403, "Somente o administrador municipal pode gerenciar servi�os.");
+    invariant(actor.role === "admin", 403, "Somente o administrador municipal pode gerenciar serviços.");
     const data = serviceSchema.parse(input);
     return this.store.transaction(async (tx) => {
       const unit = await tx.get("units", data.unitId);
       invariant(unit?.active, 400, "Selecione uma unidade ativa.");
       policy.municipality(actor, unit.municipalityId);
       const previous = id ? await tx.get("services", id, true) : undefined;
-      if (id) invariant(previous, 404, "Servi�o n�o encontrado.");
+      if (id) invariant(previous, 404, "Serviço não encontrado.");
       if (previous)
         invariant(
           previous.unitId === unit.id,
           400,
-          "O servi�o permanece vinculado � unidade de cria��o.",
+          "O serviço permanece vinculado à unidade de criação.",
         );
       const values = { ...data, municipalityId: unit.municipalityId };
       return previous
@@ -163,28 +163,28 @@ export class DirectoryService {
     invariant(actor.role === "admin", 403, "Somente o administrador municipal pode gerenciar especialidades.");
     const data = specialtySchema.parse(input);
     const uniqueNames = new Set(data.services.map((service) => service.name.toLocaleLowerCase("pt-BR")));
-    invariant(uniqueNames.size === data.services.length, 400, "N�o repita o nome de um servi�o nesta especialidade.");
+    invariant(uniqueNames.size === data.services.length, 400, "Não repita o nome de um serviço nesta especialidade.");
     return this.store.transaction(async (tx) => {
       const unit = await tx.get("units", data.unitId);
       invariant(unit?.active, 400, "Selecione uma unidade ativa.");
       policy.municipality(actor, unit.municipalityId);
       const previous = id ? await tx.get("specialties", id, true) : undefined;
-      if (id) invariant(previous, 404, "Especialidade n�o encontrada.");
-      if (previous) invariant(previous.unitId === unit.id, 400, "A especialidade permanece vinculada � unidade de cria��o.");
+      if (id) invariant(previous, 404, "Especialidade não encontrada.");
+      if (previous) invariant(previous.unitId === unit.id, 400, "A especialidade permanece vinculada à unidade de criação.");
       const duplicate = (await tx.find("specialties", { unitId: unit.id, name: data.name })).find((item) => item.id !== id);
-      invariant(!duplicate, 409, "J� existe uma especialidade com este nome nesta unidade.");
+      invariant(!duplicate, 409, "Já existe uma especialidade com este nome nesta unidade.");
       const specialty = previous
         ? await tx.update("specialties", previous.id, { name: data.name, rooms: data.rooms, active: data.active })
         : await tx.insert("specialties", { id: uuid(), municipalityId: unit.municipalityId, unitId: unit.id, name: data.name, rooms: data.rooms, active: data.active });
       const linkedAttendants = await tx.find("users", { specialtyId: specialty.id });
-      invariant(linkedAttendants.every((attendant) => !attendant.room || data.rooms.includes(attendant.room)), 409, "Uma ou mais salas est�o vinculadas a atendentes. Altere o v�nculo desses atendentes antes de remover a sala.");
+      invariant(linkedAttendants.every((attendant) => !attendant.room || data.rooms.includes(attendant.room)), 409, "Uma ou mais salas estão vinculadas a atendentes. Altere o vínculo desses atendentes antes de remover a sala.");
       const existingServices = await tx.find("services", { specialtyId: specialty.id });
       const retained = new Set(data.services.flatMap((service) => service.id ? [service.id] : []));
       for (const old of existingServices) if (!retained.has(old.id)) await tx.update("services", old.id, { active: false });
       for (const entry of data.services) {
         if (entry.id) {
           const service = existingServices.find((item) => item.id === entry.id);
-          invariant(service, 400, "Um dos servi�os n�o pertence a esta especialidade.");
+          invariant(service, 400, "Um dos serviços não pertence a esta especialidade.");
           await tx.update("services", service.id, { name: entry.name, active: entry.active, room: null });
         } else {
           await tx.insert("services", { id: uuid(), municipalityId: unit.municipalityId, unitId: unit.id, specialtyId: specialty.id, name: entry.name, room: null, active: entry.active });
@@ -204,23 +204,23 @@ export class DirectoryService {
       : undefined;
     const saved = await this.store.transaction(async (tx) => {
       const currentActor = await tx.get("users", actor.id, true);
-      invariant(currentActor?.active && !currentActor.deletedAt, 401, "Sua conta n�o est� mais dispon�vel.");
+      invariant(currentActor?.active && !currentActor.deletedAt, 401, "Sua conta não está mais disponível.");
       const previous = id
         ? await tx.get("users", id, id !== actor.id)
         : undefined;
-      if (id) invariant(previous && !previous.deletedAt, 404, "Usu�rio n�o encontrado.");
+      if (id) invariant(previous && !previous.deletedAt, 404, "Usuário não encontrado.");
       if (actor.role === "admin") {
         invariant(
           isMunicipalStaff(data.role) &&
             (!previous ||
               (isMunicipalStaff(previous.role) && previous.adminId === actor.id)),
           403,
-          "Voc� pode gerenciar os usu�rios municipais vinculados a voc�.",
+          "Você pode gerenciar os usuários municipais vinculados a você.",
         );
       }
       const selectedMunicipality = location ? await resolveMunicipality(tx, location) : null;
       if (selectedMunicipality && data.municipalityId)
-        invariant(selectedMunicipality.id === data.municipalityId, 400, "O munic�pio informado n�o corresponde � sele��o do IBGE.");
+        invariant(selectedMunicipality.id === data.municipalityId, 400, "O município informado não corresponde à seleção do IBGE.");
       const municipalityId =
         data.role === "master"
           ? null
@@ -238,24 +238,24 @@ export class DirectoryService {
           previous.role === data.role &&
             previous.municipalityId === municipalityId,
           400,
-          "N�vel e munic�pio s�o definidos na cria��o. Desative o acesso anterior e crie o novo v�nculo.",
+          "Nível e município são definidos na criação. Desative o acesso anterior e crie o novo vínculo.",
         );
       }
       invariant(
         id !== actor.id || data.active,
         400,
-        "Voc� precisa manter seu pr�prio acesso ativo.",
+        "Você precisa manter seu próprio acesso ativo.",
       );
       if (municipalityId) {
         const municipality = await tx.get("municipalities", municipalityId);
         invariant(
           municipality && (municipality.active || previous || (selectedMunicipality && actor.role === "master")),
           400,
-          "Selecione um munic�pio ativo.",
+          "Selecione um município ativo.",
         );
       }
       if (data.role !== "master")
-        invariant(municipalityId, 400, "Selecione o munic�pio.");
+        invariant(municipalityId, 400, "Selecione o município.");
       if (isMunicipalStaff(data.role)) {
         const admin = adminId ? await tx.get("users", adminId) : undefined;
         invariant(
@@ -264,7 +264,7 @@ export class DirectoryService {
             admin.municipalityId === municipalityId &&
             (admin.active || previous?.adminId === admin.id),
           400,
-          "Selecione um admin ativo do munic�pio.",
+          "Selecione um admin ativo do município.",
         );
         invariant(
           data.role === "receptionist" || data.role === "coordinator" || !!data.specialtyId || !!previous?.specialtyId,
@@ -275,7 +275,7 @@ export class DirectoryService {
       const duplicate = (await tx.find("users", { email: data.email }))[0];
       if (data.role === "attendant" || data.role === "receptionist" || data.role === "coordinator") {
         const unit = data.unitId ? await tx.get("units", data.unitId) : undefined;
-        invariant(unit?.active && unit.municipalityId === municipalityId, 400, "Selecione uma unidade ativa do munic�pio.");
+        invariant(unit?.active && unit.municipalityId === municipalityId, 400, "Selecione uma unidade ativa do município.");
       }
       const selectedSpecialtyId = data.role === "attendant" ? data.specialtyId ?? previous?.specialtyId ?? null : null;
       const selectedRoom = data.role === "attendant" ? (data.room !== undefined ? data.room : previous?.room ?? null) : null;
@@ -287,7 +287,7 @@ export class DirectoryService {
       invariant(
         !duplicate || duplicate.id === id,
         409,
-        "Este e-mail j� est� cadastrado.",
+        "Este e-mail já está cadastrado.",
       );
       const previousAssignments = previous
         ? await tx.find("assignments", { userId: previous.id })
@@ -308,7 +308,7 @@ export class DirectoryService {
                 (a) => a.serviceId === service.id && a.unitId === unit.id,
               )),
           400,
-          "H� um v�nculo de unidade/servi�o inv�lido.",
+          "Há um vínculo de unidade/serviço inválido.",
         );
       }
       invariant(

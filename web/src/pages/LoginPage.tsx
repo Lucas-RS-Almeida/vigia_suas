@@ -19,7 +19,7 @@ export function LoginPage() {
     return (
       <div className="login-auth-check">
         <Brand />
-        <Loading title="Verificando sua sess�o" description="Estamos preparando seu acesso ao sistema." />
+        <Loading title="Verificando sua sessão" description="Estamos preparando seu acesso ao sistema." />
       </div>
     );
   if (user)
@@ -46,14 +46,14 @@ export function LoginPage() {
       <section className="login-story">
         <Brand />
         <div>
-          <span className="eyebrow">ASSIST�NCIA SOCIAL EM REDE</span>
+          <span className="eyebrow">ASSISTÊNCIA SOCIAL EM REDE</span>
           <h1>
             Cada atendimento.
             <br />
             Uma continuidade.
           </h1>
           <p>
-            Organize a recep��o, conecte suas unidades e acompanhe o que a rede
+            Organize a recepção, conecte suas unidades e acompanhe o que a rede
             consegue resolver.
           </p>
           <div className="story-lines">
@@ -67,11 +67,11 @@ export function LoginPage() {
             </div>
             <div>
               <i />
-              Resultados para a gest�o
+              Resultados para a gestão
             </div>
           </div>
         </div>
-        <small>VigIA SUAS � Gest�o municipal de atendimentos</small>
+        <small>VigIA SUAS · Gestão municipal de atendimentos</small>
       </section>
       <section className="login-form">
         <div className="login-form-inner">
@@ -79,7 +79,7 @@ export function LoginPage() {
             <FiShield />
           </span>
           <h2>Acesse sua unidade</h2>
-          <p>Entre com o e-mail e a senha cadastrados pela administra��o.</p>
+          <p>Entre com o e-mail e a senha cadastrados pela administração.</p>
           <form onSubmit={submit}>
             <Field label="E-mail" required>
               <input
@@ -127,13 +127,13 @@ export function LoginPage() {
               </div>
             )}
             <button className="button primary full" disabled={busy}>
-              {busy ? "Entrando." : "Entrar no sistema"}
+              {busy ? "Entrando…" : "Entrar no sistema"}
               <FiArrowRight />
             </button>
           </form>
           <div className="login-help">
             Precisa de acesso ou de uma nova senha? Procure o administrador
-            respons�vel pelo seu cadastro.
+            responsável pelo seu cadastro.
           </div>
         </div>
       </section>

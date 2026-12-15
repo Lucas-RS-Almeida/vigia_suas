@@ -113,14 +113,14 @@ export function AppProvider({
           expire();
           return;
         }
-        setToast("Voc� recebeu uma nova notifica��o. Abra o sino para consultar.");
+        setToast("Você recebeu uma nova notificação. Abra o sino para consultar.");
         void client.invalidateQueries({ queryKey: notificationKey });
       }
     });
     socket.on("session:expired", () => {
       expire();
       setToast(
-        "A sess�o foi encerrada ou suas permiss�es foram atualizadas. Entre novamente.",
+        "A sessão foi encerrada ou suas permissões foram atualizadas. Entre novamente.",
       );
     });
     // Recovers missed events and detects revocation while the tab is suspended.
@@ -169,7 +169,7 @@ export function AppProvider({
         <div role="status" className="toast">
           {toast}
           <button aria-label="Fechar mensagem" onClick={() => setToast("")}>
-            �
+            ×
           </button>
         </div>
       )}

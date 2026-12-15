@@ -28,7 +28,7 @@ export class ApiGateway implements Gateway {
       (error) => {
         const message =
           error.response?.data?.message ??
-          "N�o foi poss�vel conectar. Verifique sua conex�o e tente novamente.";
+          "Não foi possível conectar. Verifique sua conexão e tente novamente.";
         return Promise.reject(new ApiError(message, error.response?.status));
       },
     );

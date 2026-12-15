@@ -11,7 +11,7 @@ export const date = (value: string | null | undefined, withTime = true) =>
         year: "numeric",
         ...(withTime ? ({ hour: "2-digit", minute: "2-digit" } as const) : {}),
       })
-    : "-";
+    : "—";
 export const ticket = (value: number) =>
   "S-" + value.toString().padStart(3, "0");
 export function Header({
@@ -50,7 +50,7 @@ export function Tag({
 }) {
   return <span className={"badge " + tone}>{children}</span>;
 }
-export function Loading({ title = "Carregando informa��es", description = "Estamos preparando seus dados. Aguarde um instante." }: { title?: string; description?: string }) {
+export function Loading({ title = "Carregando informações", description = "Estamos preparando seus dados. Aguarde um instante." }: { title?: string; description?: string }) {
   return (
     <div className="loading" role="status" aria-live="polite" aria-atomic="true">
       <div className="loading-content">
@@ -79,7 +79,7 @@ export function ErrorState({
   return (
     <div className="empty error" role="alert">
       <FiAlertCircle />
-      <h3>N�o foi poss�vel carregar</h3>
+      <h3>Não foi possível carregar</h3>
       <p>{error.message}</p>
       {retry && (
         <button className="button" onClick={retry}>
@@ -91,7 +91,7 @@ export function ErrorState({
 }
 export function Empty({
   title = "Nenhum registro encontrado",
-  description = "Os registros aparecer�o aqui ap�s o cadastro.",
+  description = "Os registros aparecerão aqui após o cadastro.",
   action,
 }: {
   title?: string;
@@ -206,7 +206,7 @@ export function Primary({
 }) {
   return (
     <button className="button primary" type="submit" disabled={pending || disabled}>
-      {pending ? "Salvando." : children}
+      {pending ? "Salvando…" : children}
       {!pending && <FiArrowRight />}
     </button>
   );

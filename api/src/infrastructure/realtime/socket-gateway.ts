@@ -44,7 +44,7 @@ export class SocketGateway implements Realtime {
         await socket.join("session:" + session.sessionId);
         next();
       } catch {
-        next(new Error("Sess�o inv�lida."));
+        next(new Error("Sessão inválida."));
       }
     });
     this.io.on("connection", (socket) => {
@@ -64,13 +64,13 @@ export class SocketGateway implements Realtime {
     display.use(async (socket, next) => {
       try {
         const key = socket.handshake.auth?.key;
-        if (typeof key !== "string" || !waiting) throw new Error("Painel inv�lido");
+        if (typeof key !== "string" || !waiting) throw new Error("Painel inválido");
         const { unit } = await waiting.boardUnit(key);
         socket.data.unitId = unit.id;
         socket.data.waitingKey = key;
         await socket.join("unit:" + unit.id);
         next();
-      } catch { next(new Error("Painel de espera indispon�vel.")); }
+      } catch { next(new Error("Painel de espera indisponível.")); }
     });
     display.on("connection", (socket) => {
       const timer = setInterval(async () => {

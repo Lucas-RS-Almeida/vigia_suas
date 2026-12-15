@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prebuild": "npm run check:encoding -w @vigia/contracts",
     "dev": "node --import tsx --watch src/main.ts",
     "build": "tsup",
     "start": "node dist/main.js",

@@ -5,9 +5,9 @@ import { invariant } from "../../domain/errors.js";
 // Called inside one transaction. Remove incoming references before their parents.
 export async function deleteDirectoryScope(store: Store, actor: PublicUser, resource: "municipalities" | "units", id: string) {
   const target = await store.get(resource, id);
-  invariant(target, 404, "Cadastro n�o encontrado.");
+  invariant(target, 404, "Cadastro não encontrado.");
   const municipalityId = resource === "municipalities" ? id : (target as { municipalityId: string }).municipalityId;
-  invariant(actor.role === "master" || (resource === "units" && actor.role === "admin" && actor.municipalityId === municipalityId), 403, "Voc� n�o pode excluir este cadastro.");
+  invariant(actor.role === "master" || (resource === "units" && actor.role === "admin" && actor.municipalityId === municipalityId), 403, "Você não pode excluir este cadastro.");
   await store.get("municipalities", municipalityId, true);
   const units = (await store.find("units", { municipalityId })).filter((row) => resource === "municipalities" || row.id === id).sort((a, b) => a.id.localeCompare(b.id));
   for (const unit of units) await store.get("units", unit.id, true);
@@ -24,7 +24,7 @@ export async function deleteDirectoryScope(store: Store, actor: PublicUser, reso
     expanded = false;
     for (const user of cityUsers) if (user.adminId && userIds.has(user.adminId) && !userIds.has(user.id)) { userIds.add(user.id); expanded = true; }
   }
-  invariant(!userIds.has(actor.id), 400, "Este cadastro cont�m sua conta. Solicite a exclus�o a outro master.");
+  invariant(!userIds.has(actor.id), 400, "Este cadastro contém sua conta. Solicite a exclusão a outro master.");
   const users = cityUsers.filter((row) => userIds.has(row.id));
   for (const user of users.sort((a, b) => a.id.localeCompare(b.id))) await store.get("users", user.id, true);
   const has = (set: Set<string>, value: string | null | undefined) => !!value && set.has(value);

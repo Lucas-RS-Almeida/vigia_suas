@@ -86,7 +86,7 @@ export async function createApp(
       request.headers.origin === origin &&
         request.headers["x-vigia-request"] === "1",
       403,
-      "Origem de requisi��o inv�lida.",
+      "Origem de requisição inválida.",
     );
   });
   const authenticated = async (request: FastifyRequest) => {
@@ -107,7 +107,7 @@ export async function createApp(
     if (error instanceof ZodError)
       return reply
         .status(400)
-        .send({ message: error.issues[0]?.message ?? "Dados inv�lidos." });
+        .send({ message: error.issues[0]?.message ?? "Dados inválidos." });
     if (error instanceof AppError)
       return reply
         .status(error.status)
@@ -123,20 +123,20 @@ export async function createApp(
         .status(409)
         .send({
           message:
-            "Este registro j� existe. Atualize a p�gina e tente novamente.",
+            "Este registro já existe. Atualize a página e tente novamente.",
         });
     if (code === "23503" || code === "23514")
       return reply
         .status(400)
-        .send({ message: "H� um v�nculo inv�lido neste cadastro." });
+        .send({ message: "Há um vínculo inválido neste cadastro." });
     if (pgError.statusCode && pgError.statusCode < 500)
       return reply
         .status(pgError.statusCode)
         .send({ message: (error as Error).message });
-    request.log.error({ err: error }, "Falha na requisi��o");
+    request.log.error({ err: error }, "Falha na requisição");
     return reply
       .status(500)
-      .send({ message: "N�o foi poss�vel concluir. Tente novamente." });
+      .send({ message: "Não foi possível concluir. Tente novamente." });
   });
   app.get("/api/health", async () => ({ status: "ok" }));
   app.get("/api/waiting/:key", async (request, reply) => {
